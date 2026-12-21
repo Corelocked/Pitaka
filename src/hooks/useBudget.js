@@ -16,6 +16,7 @@ import {
 import { summarizeByCurrency } from '../utils/currency'
 import { computeWalletBalance, computeWalletBalances, isVisibleManagedExpense, moneyNumber } from '../utils/budgetMath'
 import { getBudgetSpending } from '../utils/budgetSpending'
+import { getPreviousMonthKey, parseLocalDate } from '../utils/date'
 
 function formatLocalDateKey(date) {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return null
@@ -33,13 +34,13 @@ function getMonthKey(year, month) {
   return `${year}-${String(month + 1).padStart(2, '0')}`
 }
 
-function resolveExpenseCategoryName(expense, categories = []) {
-  if (expense?.category) return expense.category
-
+function resolveExpenseCategoryName(expense, categoryMap) {
   if (expense?.categoryId) {
-    const category = categories.find((entry) => entry.id === expense.categoryId)
-    if (category?.name) return category.name
+    const categoryName = categoryMap.get(expense.categoryId)
+    if (categoryName) return categoryName
   }
+
+  if (expense?.category) return expense.category
 
   if (expense?.subscriptionId) return 'Subscription'
 
@@ -141,7 +142,9 @@ export function useBudget(options = {}) {
 
     if (categoryId) {
       payload.categoryId = categoryId
+      payload.category = ''
     } else if (categoryName) {
+      payload.categoryId = null
       payload.category = categoryName
     } else {
       payload.categoryId = null
@@ -207,173 +210,181 @@ export function useBudget(options = {}) {
     }
   }, [authResolved, user])
 
+  // Dedicated subscription for monthly budgets so switching months never tears down all other listeners
+  useEffect(() => {
+    if (!authResolved || authLoading || !user || !firestoreReady || deletionPending) {
+      return undefined
+    }
+
+    let isMounted = true
+    const unsubscribeBudgets = budgetService.subscribeToBudgets(
+      user.uid,
+      selectedMonthKey,
+      (items) => {
+        if (isMounted) {
+          const sorted = [...(items || [])].sort((a, b) => String(a.categoryName || '').localeCompare(String(b.categoryName || '')))
+          setBudgets(sorted)
+        }
+      },
+      (metadata) => {
+        if (isMounted && metadata?.error) {
+          setError('Some budgets could not load. Check your connection and try again.')
+        }
+      }
+    )
+
+    return () => {
+      isMounted = false
+      unsubscribeBudgets()
+    }
+  }, [user, authLoading, authResolved, firestoreReady, deletionPending, selectedMonthKey])
+
   useEffect(() => {
     if (!authResolved || authLoading) {
       setLoading(true)
-      return
+      return undefined
     }
 
-    if (!user || !isAppActive || !firestoreReady || deletionPending) {
+    if (!user || !firestoreReady || deletionPending) {
       setLoading(false)
-      return
+      return undefined
     }
 
     let isMounted = true
 
-    const setupSubscriptions = async () => {
+    setLoading(true)
+    setDataReady(false)
+    setError(null)
+
+    const required = ['incomes', 'expenses', 'savings', 'categories', 'wallets', 'transfers', 'netWorthSnapshots']
+    if (isPro && enableInvestments) required.push('investments')
+    if (isPro && enableSubscriptions) required.push('subscriptions')
+    if (enableRecurringIncomes) required.push('recurringIncomes')
+    const metadataState = {}
+    const updateSyncState = (key, metadata) => {
+      metadataState[key] = metadata
+
       if (!isMounted) return
 
-      setLoading(true)
-      setDataReady(false)
-      setError(null)
-
-      const required = ['incomes', 'expenses', 'savings', 'categories', 'budgets', 'wallets', 'transfers', 'netWorthSnapshots']
-      if (isPro && enableInvestments) required.push('investments')
-      if (isPro && enableSubscriptions) required.push('subscriptions')
-      if (enableRecurringIncomes) required.push('recurringIncomes')
-      const metadataState = {}
-      const updateSyncState = (key, metadata) => {
-        metadataState[key] = metadata
-
-        if (!isMounted) return
-
-        const values = Object.values(metadataState)
-        const failed = values.find((entry) => entry?.error)
-        if (failed) { setError('Some records could not load. Check your connection and try again.'); setLoading(false); setDataReady(false) }
-        else if (required.every((name) => metadataState[name])) { setLoading(false); setDataReady(true) }
-        const hasPendingWrites = values.some((entry) => entry?.hasPendingWrites)
-        const isFromCache = values.length > 0 && values.every((entry) => entry?.fromCache)
-        setSyncState((current) => ({
-          hasPendingWrites,
-          isFromCache,
-          lastSyncedAt: !hasPendingWrites && !isFromCache ? Date.now() : current.lastSyncedAt
-        }))
-      }
-
-      try {
-        const unsubscribeIncomes = incomeService.subscribeToIncomes(
-          user.uid,
-          (items) => { if (isMounted) setIncomes(items || []) },
-          (metadata) => updateSyncState('incomes', metadata)
-        )
-
-        const unsubscribeExpenses = expenseService.subscribeToExpenses(
-          user.uid,
-          (items) => { if (isMounted) setExpenses(items || []) },
-          (metadata) => updateSyncState('expenses', metadata)
-        )
-
-        const unsubscribeSavings = savingsService.subscribeToSavings(
-          user.uid,
-          (items) => { if (isMounted) setSavings(items || []) },
-          (metadata) => updateSyncState('savings', metadata)
-        )
-
-        const unsubscribeCategories = categoryService.subscribeToCategories(
-          user.uid,
-          (items) => { if (isMounted) setCategories(items || []) },
-          (metadata) => updateSyncState('categories', metadata)
-        )
-
-        const unsubscribeBudgets = budgetService.subscribeToBudgets(
-          user.uid,
-          selectedMonthKey,
-          (items) => {
-            if (isMounted) {
-              const sorted = [...(items || [])].sort((a, b) => String(a.categoryName || '').localeCompare(String(b.categoryName || '')))
-              setBudgets(sorted)
-            }
-          },
-          (metadata) => updateSyncState('budgets', metadata)
-        )
-
-        const unsubscribeWallets = walletService.subscribeToWallets(
-          user.uid,
-          (items) => { if (isMounted) setWallets(items || []) },
-          (metadata) => updateSyncState('wallets', metadata)
-        )
-
-        const unsubscribeTransfers = transferService.subscribeToTransfers(
-          user.uid,
-          (items) => { if (isMounted) setTransfers(items || []) },
-          (metadata) => updateSyncState('transfers', metadata)
-        )
-        const unsubscribeNetWorthSnapshots = netWorthSnapshotService.subscribeToNetWorthSnapshots(
-          user.uid,
-          (items) => { if (isMounted) setNetWorthSnapshots(items || []) },
-          (metadata) => updateSyncState('netWorthSnapshots', metadata)
-        )
-
-        let unsubscribeInvestments = () => {}
-        let unsubscribeSubscriptions = () => {}
-        let unsubscribeRecurringIncomes = () => {}
-
-
-        if (isPro && enableInvestments) {
-          unsubscribeInvestments = investmentService.subscribeToInvestments(
-            user.uid,
-            (items) => { if (isMounted) setInvestments(items || []) },
-            (metadata) => updateSyncState('investments', metadata)
-          )
-        } else if (isMounted) {
-          setInvestments([])
-        }
-
-        if (isPro && enableSubscriptions) {
-          unsubscribeSubscriptions = subscriptionService.subscribeToSubscriptions(
-            user.uid,
-            (items) => { if (isMounted) setSubscriptions(items || []) },
-            (metadata) => updateSyncState('subscriptions', metadata)
-          )
-        } else if (isMounted) {
-          setSubscriptions([])
-        }
-
-        if (enableRecurringIncomes) {
-          unsubscribeRecurringIncomes = recurringIncomeService.subscribeToRecurringIncomes(
-            user.uid,
-            (items) => {
-              if (isMounted) {
-                const sorted = [...(items || [])].sort((a, b) => String(a.source || '').localeCompare(String(b.source || '')))
-                setRecurringIncomes(sorted)
-              }
-            },
-            (metadata) => updateSyncState('recurringIncomes', metadata)
-          )
-        } else if (isMounted) {
-          setRecurringIncomes([])
-        }
-
-
-
-        return () => {
-          unsubscribeIncomes()
-          unsubscribeExpenses()
-          unsubscribeSavings()
-          unsubscribeCategories()
-          unsubscribeBudgets()
-          unsubscribeWallets()
-          unsubscribeTransfers()
-          unsubscribeNetWorthSnapshots()
-          unsubscribeInvestments()
-          unsubscribeSubscriptions()
-          unsubscribeRecurringIncomes()
-        }
-      } catch (err) {
-        if (isMounted) {
-          setError(err.message)
-          setLoading(false)
-        }
-      }
+      const values = Object.values(metadataState)
+      const failed = values.find((entry) => entry?.error)
+      if (failed) { setError('Some records could not load. Check your connection and try again.'); setLoading(false); setDataReady(false) }
+      else if (required.every((name) => metadataState[name])) { setLoading(false); setDataReady(true) }
+      const hasPendingWrites = values.some((entry) => entry?.hasPendingWrites)
+      const isFromCache = values.length > 0 && values.every((entry) => entry?.fromCache)
+      setSyncState((current) => ({
+        hasPendingWrites,
+        isFromCache,
+        lastSyncedAt: !hasPendingWrites && !isFromCache ? Date.now() : current.lastSyncedAt
+      }))
     }
 
-    const cleanup = setupSubscriptions()
+    let unsubscribes = []
+    try {
+      const unsubscribeIncomes = incomeService.subscribeToIncomes(
+        user.uid,
+        (items) => { if (isMounted) setIncomes(items || []) },
+        (metadata) => updateSyncState('incomes', metadata)
+      )
+
+      const unsubscribeExpenses = expenseService.subscribeToExpenses(
+        user.uid,
+        (items) => { if (isMounted) setExpenses(items || []) },
+        (metadata) => updateSyncState('expenses', metadata)
+      )
+
+      const unsubscribeSavings = savingsService.subscribeToSavings(
+        user.uid,
+        (items) => { if (isMounted) setSavings(items || []) },
+        (metadata) => updateSyncState('savings', metadata)
+      )
+
+      const unsubscribeCategories = categoryService.subscribeToCategories(
+        user.uid,
+        (items) => { if (isMounted) setCategories(items || []) },
+        (metadata) => updateSyncState('categories', metadata)
+      )
+
+      const unsubscribeWallets = walletService.subscribeToWallets(
+        user.uid,
+        (items) => { if (isMounted) setWallets(items || []) },
+        (metadata) => updateSyncState('wallets', metadata)
+      )
+
+      const unsubscribeTransfers = transferService.subscribeToTransfers(
+        user.uid,
+        (items) => { if (isMounted) setTransfers(items || []) },
+        (metadata) => updateSyncState('transfers', metadata)
+      )
+      const unsubscribeNetWorthSnapshots = netWorthSnapshotService.subscribeToNetWorthSnapshots(
+        user.uid,
+        (items) => { if (isMounted) setNetWorthSnapshots(items || []) },
+        (metadata) => updateSyncState('netWorthSnapshots', metadata)
+      )
+
+      let unsubscribeInvestments = () => {}
+      let unsubscribeSubscriptions = () => {}
+      let unsubscribeRecurringIncomes = () => {}
+
+      if (isPro && enableInvestments) {
+        unsubscribeInvestments = investmentService.subscribeToInvestments(
+          user.uid,
+          (items) => { if (isMounted) setInvestments(items || []) },
+          (metadata) => updateSyncState('investments', metadata)
+        )
+      } else if (isMounted) {
+        setInvestments([])
+      }
+
+      if (isPro && enableSubscriptions) {
+        unsubscribeSubscriptions = subscriptionService.subscribeToSubscriptions(
+          user.uid,
+          (items) => { if (isMounted) setSubscriptions(items || []) },
+          (metadata) => updateSyncState('subscriptions', metadata)
+        )
+      } else if (isMounted) {
+        setSubscriptions([])
+      }
+
+      if (enableRecurringIncomes) {
+        unsubscribeRecurringIncomes = recurringIncomeService.subscribeToRecurringIncomes(
+          user.uid,
+          (items) => {
+            if (isMounted) {
+              const sorted = [...(items || [])].sort((a, b) => String(a.source || '').localeCompare(String(b.source || '')))
+              setRecurringIncomes(sorted)
+            }
+          },
+          (metadata) => updateSyncState('recurringIncomes', metadata)
+        )
+      } else if (isMounted) {
+        setRecurringIncomes([])
+      }
+
+      unsubscribes = [
+        unsubscribeIncomes,
+        unsubscribeExpenses,
+        unsubscribeSavings,
+        unsubscribeCategories,
+        unsubscribeWallets,
+        unsubscribeTransfers,
+        unsubscribeNetWorthSnapshots,
+        unsubscribeInvestments,
+        unsubscribeSubscriptions,
+        unsubscribeRecurringIncomes
+      ]
+    } catch (err) {
+      if (isMounted) {
+        setError(err.message)
+        setLoading(false)
+      }
+    }
 
     return () => {
       isMounted = false
-      cleanup?.then?.((fn) => fn?.())
+      unsubscribes.forEach((fn) => fn?.())
     }
-}, [user, authLoading, authResolved, firestoreReady, isPro, enableInvestments, enableSubscriptions, enableRecurringIncomes, isAppActive, selectedMonthKey, deletionPending])
+  }, [user, authLoading, authResolved, firestoreReady, isPro, enableInvestments, enableSubscriptions, enableRecurringIncomes, deletionPending])
 
   useEffect(() => {
     if (!authResolved) return
@@ -598,9 +609,13 @@ export function useBudget(options = {}) {
     const goalCurrency = goal.currency || 'PHP'
 
     if (!sourceWalletId) {
-      await savingsService.updateSavings(savingsId, {
-        currentAmount: moneyNumber(goal.currentAmount) + numericAmount
-      })
+      try {
+        setError(null)
+        await savingsService.incrementSavings(savingsId, numericAmount)
+      } catch (err) {
+        setError(err.message)
+        throw err
+      }
       return
     }
 
@@ -681,6 +696,72 @@ export function useBudget(options = {}) {
       throw err
     }
   }, [])
+
+  const copyPreviousMonthBudgets = useCallback(async ({ includeCarryover = false } = {}) => {
+    if (!user) return { copied: 0, skipped: 0 }
+
+    try {
+      setError(null)
+      const prevMonthKey = getPreviousMonthKey(selectedYear, selectedMonth)
+      const prevBudgets = await budgetService.getBudgetsForMonth(user.uid, prevMonthKey)
+      if (!prevBudgets.length) return { copied: 0, skipped: 0 }
+
+      const existingCategoryIds = new Set(budgets.map((b) => b.categoryId))
+      const validCategoryMap = new Map(categories.map((c) => [c.id, c]))
+      const [prevYearStr, prevMonthStr] = prevMonthKey.split('-')
+      const prevYearNum = Number(prevYearStr)
+      const prevMonthIndex = Number(prevMonthStr) - 1
+
+      const prevMonthExpenses = includeCarryover
+        ? expenses
+            .filter((expense) => isVisibleManagedExpense(expense))
+            .filter((expense) => {
+              const date = parseLocalDate(expense.date)
+              return date && date.getFullYear() === prevYearNum && date.getMonth() === prevMonthIndex
+            })
+        : []
+
+      let copied = 0
+      let skipped = 0
+
+      for (const prev of prevBudgets) {
+        const category = validCategoryMap.get(prev.categoryId)
+        if (!category || existingCategoryIds.has(prev.categoryId)) {
+          skipped++
+          continue
+        }
+
+        const amount = moneyNumber(prev.amount)
+        if (!(amount > 0)) {
+          skipped++
+          continue
+        }
+
+        const currency = prev.currency || 'PHP'
+        let carryover = 0
+        if (includeCarryover) {
+          const prevEffective = amount + moneyNumber(prev.carryover)
+          const prevSpent = getBudgetSpending(category, prevMonthExpenses, wallets, currency)
+          carryover = Math.max(Math.round((prevEffective - prevSpent) * 100) / 100, 0)
+        }
+
+        await budgetService.upsertBudget({
+          categoryId: category.id,
+          categoryName: category.name,
+          amount,
+          carryover,
+          currency,
+          monthKey: selectedMonthKey
+        }, user.uid)
+        copied++
+      }
+
+      return { copied, skipped }
+    } catch (err) {
+      setError(err.message)
+      throw err
+    }
+  }, [budgets, categories, expenses, selectedMonth, selectedMonthKey, selectedYear, user, wallets])
 
   const ensureSubscriptionCategory = useCallback(async () => {
     const existingCategory = categories.some((category) => normalizeCategoryName(category.name) === 'subscription')
@@ -763,9 +844,13 @@ export function useBudget(options = {}) {
       const linkedExpenses = expenses.filter((expense) => expense.categoryId === id || expense.category === categoryName)
 
       if (linkedExpenses.length > 0) {
-        await Promise.all(
-          linkedExpenses.map((expense) => expenseService.updateExpense(expense.id, { category: '', categoryId: null }))
+        await expenseService.updateExpensesBatch(
+          linkedExpenses.map((expense) => ({ id: expense.id, updates: { category: '', categoryId: null } }))
         )
+      }
+
+      if (user?.uid) {
+        await budgetService.deleteBudgetsByCategory(user.uid, id)
       }
 
       await categoryService.deleteCategory(id)
@@ -774,7 +859,7 @@ export function useBudget(options = {}) {
       setError(err.message)
       throw err
     }
-  }, [categories, expenses])
+  }, [categories, expenses, user?.uid])
 
   const editCategory = useCallback((category) => {
     setEditingCategory(category)
@@ -799,8 +884,8 @@ export function useBudget(options = {}) {
       if (previousName && previousName !== nextDisplayName) {
         const linkedExpenses = expenses.filter((expense) => !expense.categoryId && expense.category === previousName)
         if (linkedExpenses.length > 0) {
-          await Promise.all(
-            linkedExpenses.map((expense) => expenseService.updateExpense(expense.id, { category: nextDisplayName, categoryId: id }))
+          await expenseService.updateExpensesBatch(
+            linkedExpenses.map((expense) => ({ id: expense.id, updates: { category: '', categoryId: id } }))
           )
         }
       }
@@ -1158,12 +1243,25 @@ export function useBudget(options = {}) {
   const deleteTransfer = useCallback(async (transferId) => {
     try {
       setError(null)
+      const target = transfers.find((entry) => entry.id === transferId)
+      if (target && (target.transferKind === 'walletToSavings' || target.toSavingsId)) {
+        const amount = moneyNumber(target.amount)
+        const goalExists = savings.some((goal) => goal.id === target.toSavingsId)
+        if (goalExists && amount > 0) {
+          await transferService.deleteWalletToSavingsTransfer({
+            transferId,
+            savingsId: target.toSavingsId,
+            amount
+          })
+          return
+        }
+      }
       await transferService.deleteTransfer(transferId)
     } catch (err) {
       setError(err.message)
       throw err
     }
-  }, [])
+  }, [savings, transfers])
 
   const addInvestment = useCallback(async (investment) => {
     if (!user) return
@@ -1197,18 +1295,23 @@ export function useBudget(options = {}) {
     }
   }, [])
 
+  const categoryNameById = useMemo(() => (
+    new Map(categories.map((entry) => [entry.id, entry.name]))
+  ), [categories])
+
   const visibleExpenses = useMemo(() => (
     expenses
       .filter((expense) => isVisibleManagedExpense(expense))
       .map((expense) => ({
         ...expense,
-        category: resolveExpenseCategoryName(expense, categories)
+        category: resolveExpenseCategoryName(expense, categoryNameById)
       }))
-  ), [expenses, categories])
+  ), [expenses, categoryNameById])
 
   const filteredIncomes = useMemo(() => (
     incomes.filter((income) => {
-      const date = new Date(income.date)
+      const date = parseLocalDate(income.date)
+      if (!date) return false
       return timePeriod === 'yearly'
         ? date.getFullYear() === selectedYear
         : (date.getMonth() === selectedMonth && date.getFullYear() === selectedYear)
@@ -1217,7 +1320,8 @@ export function useBudget(options = {}) {
 
   const filteredExpenses = useMemo(() => (
     visibleExpenses.filter((expense) => {
-      const date = new Date(expense.date)
+      const date = parseLocalDate(expense.date)
+      if (!date) return false
       return timePeriod === 'yearly'
         ? date.getFullYear() === selectedYear
         : (date.getMonth() === selectedMonth && date.getFullYear() === selectedYear)
@@ -1252,15 +1356,19 @@ export function useBudget(options = {}) {
     return [...new Set(expenseCategoryNames)]
   }, [categories, visibleExpenses])
 
-  const expensesByCategory = useMemo(() => (
-    expenseCategories.map((categoryName) => {
+  const expensesByCategory = useMemo(() => {
+    const totalsByCategory = new Map()
+    for (const expense of filteredExpenses) {
+      const key = expense.category || ''
+      totalsByCategory.set(key, (totalsByCategory.get(key) || 0) + parseFloat(expense.amount || 0))
+    }
+    return expenseCategories.map((categoryName) => {
       const name = categoryName || 'Uncategorized'
-      const categoryExpenses = filteredExpenses.filter((expense) => (expense.category || '') === (categoryName || ''))
-      const total = categoryExpenses.reduce((sum, expense) => sum + parseFloat(expense.amount || 0), 0)
+      const total = totalsByCategory.get(categoryName || '') || 0
       const percentage = totalExpenses > 0 ? (total / totalExpenses * 100).toFixed(1) : 0
       return { category: name, total, percentage }
     })
-  ), [expenseCategories, filteredExpenses, totalExpenses])
+  }, [expenseCategories, filteredExpenses, totalExpenses])
 
   const walletBalances = useMemo(() => (
     computeWalletBalances(wallets, { incomes, expenses: visibleExpenses, transfers })
@@ -1383,6 +1491,10 @@ export function useBudget(options = {}) {
               break
             }
           }
+          if (balance > 0.01) {
+            payoffMonths = null
+            payoffInterest = 0
+          }
         }
 
         return {
@@ -1487,6 +1599,7 @@ export function useBudget(options = {}) {
     addSavings,
     addCategory,
     upsertBudget,
+    copyPreviousMonthBudgets,
     addWallet,
     addSubscription,
     postSubscriptionBill,

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import DataTable from './DataTable'
 import { useConfirm } from '../contexts/useConfirm'
 import { FolderIcon } from './Icons'
@@ -16,40 +17,64 @@ export default function SubscriptionsTable({
   wallets = [],
   onEditSubscription,
   onDeleteSubscription,
+  onPostSubscription,
   selectable = false,
   onBulkDelete
 }) {
   const confirm = useConfirm()
+  const [postingId, setPostingId] = useState(null)
   const walletNameById = (walletId) => wallets.find((wallet) => wallet.id === walletId)?.name || 'Unknown account'
 
   const columns = [
-    { key: 'name', header: 'Subscription', className: 'col-name', width: '220px', render: (row) => row.name, sortable: true },
-    { key: 'walletId', header: 'Account', className: 'col-wallet', width: '160px', render: (row) => walletNameById(row.walletId), sortable: true, sortValue: (row) => walletNameById(row.walletId) },
+    { key: 'name', header: 'Subscription', className: 'col-name', width: '200px', render: (row) => row.name, sortable: true },
+    { key: 'walletId', header: 'Account', className: 'col-wallet', width: '150px', render: (row) => walletNameById(row.walletId), sortable: true, sortValue: (row) => walletNameById(row.walletId) },
     { key: 'amount', header: 'Amount', className: 'amount', width: '120px', render: (row) => formatCurrency(row.amount || 0, row.currency || getWalletCurrency(wallets.find((wallet) => wallet.id === row.walletId))), sortable: true, sortValue: (row) => Number(row.amount || 0), mobileSummary: true },
-    { key: 'startDate', header: 'First Charge', className: 'col-date', width: '140px', render: (row) => row.startDate, sortable: true },
-    { key: 'interval', header: 'Interval', className: 'col-interval', width: '140px', render: (row) => formatInterval(row), sortable: true, sortValue: (row) => formatInterval(row) },
-    { key: 'actions', header: 'Actions', className: 'col-actions actions', width: '128px', render: (row) => (
-      <>
-        <button className="edit-btn" onClick={() => onEditSubscription?.(row)}>Edit</button>
-        <button
-          className="delete-btn"
-          onClick={async () => {
-            const ok = await confirm({
-              title: 'Delete subscription',
-              description: `Delete subscription "${row.name}"? It will no longer appear in Upcoming Bills.`,
-              confirmText: 'Delete',
-              cancelText: 'Cancel'
-            })
+    { key: 'nextDueDate', header: 'Next Due', className: 'col-date', width: '130px', render: (row) => row.nextDueDate || row.startDate || '—', sortable: true },
+    { key: 'interval', header: 'Interval', className: 'col-interval', width: '130px', render: (row) => formatInterval(row), sortable: true, sortValue: (row) => formatInterval(row) },
+    {
+      key: 'actions',
+      header: 'Actions',
+      className: 'col-actions actions',
+      width: '190px',
+      render: (row) => (
+        <>
+          {onPostSubscription && (
+            <button
+              className="edit-btn"
+              disabled={postingId === row.id}
+              onClick={async () => {
+                setPostingId(row.id)
+                try {
+                  await onPostSubscription(row)
+                } finally {
+                  setPostingId(null)
+                }
+              }}
+            >
+              {postingId === row.id ? 'Posting…' : 'Post now'}
+            </button>
+          )}
+          <button className="edit-btn" onClick={() => onEditSubscription?.(row)}>Edit</button>
+          <button
+            className="delete-btn"
+            onClick={async () => {
+              const ok = await confirm({
+                title: 'Delete subscription',
+                description: `Delete subscription "${row.name}"? It will no longer appear in Upcoming Bills.`,
+                confirmText: 'Delete',
+                cancelText: 'Cancel'
+              })
 
-            if (ok) {
-              await onDeleteSubscription?.(row.id)
-            }
-          }}
-        >
-          Delete
-        </button>
-      </>
-    ) }
+              if (ok) {
+                await onDeleteSubscription?.(row.id)
+              }
+            }}
+          >
+            Delete
+          </button>
+        </>
+      )
+    }
   ]
 
   return (

@@ -3,6 +3,14 @@ export function moneyNumber(value) {
   return Number.isFinite(number) ? number : 0
 }
 
+export function toCents(value) {
+  return Math.round(moneyNumber(value) * 100)
+}
+
+export function fromCents(cents) {
+  return Math.round(cents) / 100
+}
+
 export function isVisibleManagedExpense(expense) {
   if (!expense?.subscriptionId) return true
 
@@ -17,18 +25,52 @@ export function computeWalletBalance(wallet, { incomes = [], expenses = [], tran
   const walletId = wallet?.id
   if (!walletId) return 0
 
-  return (
-    moneyNumber(wallet.startingBalance) +
-    incomes.filter((income) => income.walletId === walletId).reduce((sum, income) => sum + moneyNumber(income.amount), 0) -
-    expenses.filter((expense) => expense.walletId === walletId && isVisibleManagedExpense(expense)).reduce((sum, expense) => sum + moneyNumber(expense.amount), 0) -
-    transfers.filter((transfer) => transfer.fromWalletId === walletId).reduce((sum, transfer) => sum + moneyNumber(transfer.amount), 0) +
-    transfers.filter((transfer) => transfer.toWalletId === walletId).reduce((sum, transfer) => sum + moneyNumber(transfer.amount), 0)
-  )
+  let cents = toCents(wallet.startingBalance)
+
+  for (const income of incomes) {
+    if (income.walletId === walletId) cents += toCents(income.amount)
+  }
+  for (const expense of expenses) {
+    if (expense.walletId === walletId && isVisibleManagedExpense(expense)) {
+      cents -= toCents(expense.amount)
+    }
+  }
+  for (const transfer of transfers) {
+    if (transfer.fromWalletId === walletId) cents -= toCents(transfer.amount)
+    if (transfer.toWalletId === walletId) cents += toCents(transfer.amount)
+  }
+
+  return fromCents(cents)
 }
 
-export function computeWalletBalances(wallets = [], entries = {}) {
-  return wallets.map((wallet) => ({
-    ...wallet,
-    balance: computeWalletBalance(wallet, entries)
-  }))
+export function computeWalletBalances(wallets = [], { incomes = [], expenses = [], transfers = [] } = {}) {
+  if (!wallets.length) return []
+
+  const deltaByWallet = new Map()
+  const addDelta = (id, delta) => {
+    if (!id) return
+    deltaByWallet.set(id, (deltaByWallet.get(id) || 0) + delta)
+  }
+
+  for (const income of incomes) {
+    if (income?.walletId) addDelta(income.walletId, toCents(income.amount))
+  }
+  for (const expense of expenses) {
+    if (expense?.walletId && isVisibleManagedExpense(expense)) {
+      addDelta(expense.walletId, -toCents(expense.amount))
+    }
+  }
+  for (const transfer of transfers) {
+    if (transfer?.fromWalletId) addDelta(transfer.fromWalletId, -toCents(transfer.amount))
+    if (transfer?.toWalletId) addDelta(transfer.toWalletId, toCents(transfer.amount))
+  }
+
+  return wallets.map((wallet) => {
+    const id = wallet?.id
+    const cents = id ? toCents(wallet.startingBalance) + (deltaByWallet.get(id) || 0) : 0
+    return {
+      ...wallet,
+      balance: fromCents(cents)
+    }
+  })
 }

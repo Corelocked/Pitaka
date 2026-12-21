@@ -1,15 +1,28 @@
 import assert from 'node:assert/strict'
-import { parseExcelCsv } from './excelUtils.js'
+import { parseExcelCsv, parseMoneyCsv } from './excelUtils.js'
 
 const parsed = parseExcelCsv(`=== EXPENSES ===
 Date,Description,Amount,Category,Wallet,Notes
-2026-07-11,"Groceries, snacks",1200,Food,Main,"Line one
+2026-07-11,"Groceries, snacks","₱1,200.50",Food,Main,"Line one
 Line ""two"""
+
+=== CATEGORIES ===
+Name,Color
+Date Night,#ff0000
+First Name Bank,#00ff00
 `)
 
 assert.equal(parsed.expenses.length, 1)
 assert.equal(parsed.expenses[0].description, 'Groceries, snacks')
+assert.equal(parsed.expenses[0].amount, 1200.5)
 assert.equal(parsed.expenses[0].notes, 'Line one\nLine "two"')
+assert.equal(parsed.categories.length, 2)
+assert.equal(parsed.categories[0].name, 'Date Night')
+assert.equal(parsed.categories[1].name, 'First Name Bank')
+
+assert.equal(parseMoneyCsv('1,500.00'), 1500)
+assert.equal(parseMoneyCsv('$50.25'), 50.25)
+assert.equal(parseMoneyCsv('₱0'), 0)
 
 const unmapped = parseExcelCsv(`Date,Merchant,Amount
 2026-07-11,Coffee,150

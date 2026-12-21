@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ActivityIcon,
   ChartIcon,
@@ -9,6 +9,11 @@ import {
   ChevronRightIcon
 } from './Icons'
 import {
+  CashFlowTrendChart,
+  NetWorthSparkline,
+  SpendingDonutChart
+} from './FinanceCharts'
+import {
   DEFAULT_CURRENCY,
   formatCurrency,
   formatCurrencySummary,
@@ -17,6 +22,8 @@ import {
 } from '../utils/currency'
 import { buildTransactionFeed } from '../utils/transactions'
 import { buildSavingsPlan } from '../utils/savingsPlan'
+import { buildFinanceInsights } from '../utils/financeInsights'
+import { parseLocalDate } from '../utils/date'
 
 function Empty({ children, action, onAction }) {
   return (
@@ -56,6 +63,8 @@ function Panel({ title, icon, action, onAction, children }) {
 export default function Dashboard({
   walletBalances = [],
   savings = [],
+  allIncomes = [],
+  allExpenses = [],
   filteredIncomes = [],
   filteredExpenses = [],
   transfers = [],
@@ -64,20 +73,25 @@ export default function Dashboard({
   categoryBudgets = [],
   selectedMonth,
   selectedYear,
+  timePeriod = 'monthly',
   preset,
   onNavigate,
+  onFilterActivity,
   onAddAccount
 }) {
-  const period = new Date(selectedYear, selectedMonth).toLocaleDateString(
-    'en-PH',
-    { month: 'long', year: 'numeric' }
-  )
+  const [chartRange, setChartRange] = useState('6m')
+
+  const period = timePeriod === 'yearly'
+    ? String(selectedYear)
+    : new Date(selectedYear, selectedMonth).toLocaleDateString('en-PH', { month: 'long', year: 'numeric' })
+
   const walletMap = useMemo(
     () => new Map(walletBalances.map((wallet) => [wallet.id, wallet])),
     [walletBalances]
   )
   const currencyOf = (entry) =>
     entry.currency || getWalletCurrency(walletMap.get(entry.walletId))
+
   const balances = summarizeByCurrency(
     walletBalances,
     (wallet) => wallet.balance,
@@ -112,16 +126,24 @@ export default function Dashboard({
     (goal) => goal.currentAmount,
     (goal) => goal.currency
   )
+
+  const periodTransfers = useMemo(() => (
+    transfers.filter((entry) => {
+      const date = parseLocalDate(entry.date)
+      if (!date) return false
+      return timePeriod === 'yearly'
+        ? date.getFullYear() === selectedYear
+        : (date.getMonth() === selectedMonth && date.getFullYear() === selectedYear)
+    })
+  ), [transfers, timePeriod, selectedMonth, selectedYear])
+
   const recent = buildTransactionFeed({
     incomes: filteredIncomes,
     expenses: filteredExpenses,
     wallets: walletBalances,
-    transfers: transfers.filter((entry) =>
-      String(entry.date).startsWith(
-        `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`
-      )
-    )
+    transfers: periodTransfers
   }).slice(0, 5)
+
   const categories = new Map()
   filteredExpenses.forEach((entry) => {
     const currency = currencyOf(entry)
@@ -138,12 +160,66 @@ export default function Dashboard({
   const spending = [...categories.values()]
     .sort((a, b) => a.currency.localeCompare(b.currency) || b.amount - a.amount)
     .slice(0, 6)
+
   const monthCurrencies = [
     ...new Set(
       [...incomeTotals, ...expenseTotals].map((entry) => entry.currency)
     )
   ]
-  const chartCurrency = monthCurrencies[0] || DEFAULT_CURRENCY
+  const chartCurrency = monthCurrencies[0] || balances[0]?.currency || DEFAULT_CURRENCY
+
+  // Spending pace & cash-flow insights (current calendar month, single currency)
+  const now = new Date()
+  const isCurrentCalendarMonth = timePeriod === 'monthly' && selectedYear === now.getFullYear() && selectedMonth === now.getMonth()
+  const singleCurrencyActive = balances.length <= 1 && expenseTotals.length <= 1 && incomeTotals.length <= 1
+  const insights = useMemo(() => {
+    if (!isCurrentCalendarMonth || !singleCurrencyActive) return null
+    const cash = balances[0]?.total || 0
+    const income = incomeTotals[0]?.total || 0
+    const expenses = expenseTotals[0]?.total || 0
+    const saved = savedTotals.find((s) => s.currency === chartCurrency)?.total || 0
+    if (cash === 0 && income === 0 && expenses === 0) return null
+    const upcomingBills = subscriptions
+      .filter((b) => b.isActive !== false && (b.currency || getWalletCurrency(walletMap.get(b.walletId))) === chartCurrency)
+      .reduce((sum, b) => sum + Number(b.amount || 0), 0)
+    return buildFinanceInsights({ cash, income, expenses, savings: saved, upcomingBills, date: now })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCurrentCalendarMonth, singleCurrencyActive, balances, incomeTotals, expenseTotals, savedTotals, subscriptions, chartCurrency])
+
+  // 6-month cash-flow trend
+  const sixMonthSeries = useMemo(() => {
+    const buckets = []
+    for (let offset = 5; offset >= 0; offset--) {
+      const d = new Date(selectedYear, selectedMonth - offset, 1)
+      const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+      buckets.push({
+        monthKey,
+        label: d.toLocaleDateString('en-US', { month: 'short' }),
+        income: 0,
+        expense: 0
+      })
+    }
+    const bucketMap = new Map(buckets.map((b) => [b.monthKey, b]))
+    for (const inc of allIncomes) {
+      if (currencyOf(inc) !== chartCurrency) continue
+      const dt = parseLocalDate(inc.date)
+      if (!dt) continue
+      const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`
+      const bucket = bucketMap.get(key)
+      if (bucket) bucket.income += Number(inc.amount || 0)
+    }
+    for (const exp of allExpenses) {
+      if (currencyOf(exp) !== chartCurrency) continue
+      const dt = parseLocalDate(exp.date)
+      if (!dt) continue
+      const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`
+      const bucket = bucketMap.get(key)
+      if (bucket) bucket.expense += Number(exp.amount || 0)
+    }
+    return buckets
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allIncomes, allExpenses, selectedYear, selectedMonth, chartCurrency, walletMap])
+
   const weeks = Array.from({ length: 5 }, (_, index) => ({
     label: `${index * 7 + 1}–${Math.min((index + 1) * 7, new Date(selectedYear, selectedMonth + 1, 0).getDate())}`,
     income: 0,
@@ -253,6 +329,14 @@ export default function Dashboard({
       >
         {spending.length ? (
           <div className="overview-spending">
+            {expenseTotals.length === 1 && (
+              <SpendingDonutChart
+                items={spending}
+                total={expenseTotals[0].total}
+                currency={expenseTotals[0].currency}
+                onSelectCategory={onFilterActivity ? (cat) => onFilterActivity({ category: cat }) : undefined}
+              />
+            )}
             {spending.map((category, index) => {
               const total =
                 expenseTotals.find(
@@ -260,7 +344,12 @@ export default function Dashboard({
                 )?.total || 1
               const share = (category.amount / total) * 100
               return (
-                <div className="overview-spending-row" key={category.key}>
+                <button
+                  type="button"
+                  className="overview-spending-row overview-spending-btn"
+                  key={category.key}
+                  onClick={() => onFilterActivity ? onFilterActivity({ category: category.name }) : onNavigate('transactions')}
+                >
                   <div>
                     <span>
                       <i
@@ -279,7 +368,7 @@ export default function Dashboard({
                   >
                     <span style={{ width: `${Math.min(share, 100)}%` }} />
                   </div>
-                </div>
+                </button>
               )
             })}
             {expenseTotals.length > 1 && (
@@ -311,7 +400,7 @@ export default function Dashboard({
               <button
                 className="overview-account"
                 key={wallet.id}
-                onClick={() => onNavigate('accounts')}
+                onClick={() => onFilterActivity ? onFilterActivity({ walletId: wallet.id }) : onNavigate('accounts')}
               >
                 <span
                   className={`overview-account-mark overview-account-mark--${wallet.accountType || 'cash'}`}
@@ -368,6 +457,9 @@ export default function Dashboard({
                 <small>
                   {formatCurrency(goal.currentAmount || 0, goal.currency)} of{' '}
                   {formatCurrency(goal.targetAmount, goal.currency)}
+                  {goal.plan.monthlyNeeded != null && goal.plan.remaining > 0 && (
+                    <> · Save {formatCurrency(goal.plan.monthlyNeeded, goal.currency)}/mo</>
+                  )}
                 </small>
               </button>
             ))}
@@ -391,32 +483,42 @@ export default function Dashboard({
           </Empty>
         ) : (
           <>
-            <p className="overview-note">
-              Weekly totals · {chartCurrency} · {period}
-            </p>
-            <div
-              className="overview-chart"
-              role="list"
-              aria-label="Weekly income and spending"
-            >
-              {weeks.map((week) => (
-                <div
-                  key={week.label}
-                  role="listitem"
-                  aria-label={`Days ${week.label}: income ${formatCurrency(week.income, chartCurrency)}, expenses ${formatCurrency(week.expense, chartCurrency)}`}
-                >
-                  <div className="overview-bars" aria-hidden="true">
-                    <span
-                      style={{ height: `${(week.income / maxWeek) * 100}%` }}
-                    />
-                    <span
-                      style={{ height: `${(week.expense / maxWeek) * 100}%` }}
-                    />
-                  </div>
-                  <small>{week.label}</small>
-                </div>
-              ))}
+            <div className="overview-chart-toolbar">
+              <p className="overview-note">
+                {chartRange === '6m' ? `6-month trend · ${chartCurrency}` : `Weekly totals · ${chartCurrency} · ${period}`}
+              </p>
+              <div className="overview-chart-tabs" role="group" aria-label="Chart range">
+                <button type="button" className={chartRange === '6m' ? 'active' : ''} onClick={() => setChartRange('6m')}>6 mo</button>
+                <button type="button" className={chartRange === 'weekly' ? 'active' : ''} onClick={() => setChartRange('weekly')}>Weekly</button>
+              </div>
             </div>
+            {chartRange === '6m' ? (
+              <CashFlowTrendChart months={sixMonthSeries} currency={chartCurrency} />
+            ) : (
+              <div
+                className="overview-chart"
+                role="list"
+                aria-label="Weekly income and spending"
+              >
+                {weeks.map((week) => (
+                  <div
+                    key={week.label}
+                    role="listitem"
+                    aria-label={`Days ${week.label}: income ${formatCurrency(week.income, chartCurrency)}, expenses ${formatCurrency(week.expense, chartCurrency)}`}
+                  >
+                    <div className="overview-bars" aria-hidden="true">
+                      <span
+                        style={{ height: `${(week.income / maxWeek) * 100}%` }}
+                      />
+                      <span
+                        style={{ height: `${(week.expense / maxWeek) * 100}%` }}
+                      />
+                    </div>
+                    <small>{week.label}</small>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="overview-legend">
               <span>
                 <i />
@@ -477,6 +579,7 @@ export default function Dashboard({
       <Panel title="Net worth history" icon={TrendUpIcon}>
         {history.length ? (
           <div className="overview-history">
+            <NetWorthSparkline snapshots={history} />
             {history.map((snapshot) => (
               <div key={snapshot.id || snapshot.monthKey}>
                 <span>{snapshot.monthKey}</span>
@@ -505,6 +608,7 @@ export default function Dashboard({
       'savings'
     ]
   ).filter((id) => sections[id])
+
   return (
     <div className="mobile-content finance-home">
       <section className="overview-balance" aria-label="Account balance">
@@ -546,7 +650,7 @@ export default function Dashboard({
       )}
       <div className="overview-period">
         <h2>{period}</h2>
-        <span>Your monthly snapshot</span>
+        <span>{timePeriod === 'yearly' ? 'Your yearly snapshot' : 'Your monthly snapshot'}</span>
       </div>
       <section className="workspace-summary-stats overview-metrics" aria-label="Monthly summary">
         {[
@@ -554,14 +658,14 @@ export default function Dashboard({
             label: 'Income',
             value: incomeTotals,
             icon: IncomeIcon,
-            detail: 'Received this month',
+            detail: timePeriod === 'yearly' ? 'Received this year' : 'Received this month',
             tone: 'income'
           },
           {
             label: 'Expenses',
             value: expenseTotals,
             icon: ExpenseIcon,
-            detail: 'Spent this month',
+            detail: timePeriod === 'yearly' ? 'Spent this year' : 'Spent this month',
             tone: 'expense'
           },
           {
@@ -595,6 +699,21 @@ export default function Dashboard({
           )
         })}
       </section>
+      {insights && (
+        <div className="overview-insights-strip" aria-label="Monthly cash flow forecast">
+          <span className={`insight-pill insight-pill--${insights.status.toLowerCase()}`}>
+            Pace: {insights.status}
+          </span>
+          <span>
+            Projected month-end: <strong>{formatCurrency(insights.projectedMonthEnd, chartCurrency)}</strong>
+          </span>
+          {insights.runwayDays != null && (
+            <span>
+              Cash runway: <strong>{insights.runwayDays} day{insights.runwayDays === 1 ? '' : 's'}</strong>
+            </span>
+          )}
+        </div>
+      )}
       <div className="overview-grid">
         {order.map((id) => (
           <div className={`overview-widget overview-widget--${id}`} key={id}>

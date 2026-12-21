@@ -31,6 +31,23 @@ export function ChevronRightIcon(props) {
   )
 }
 
+export function ChevronDownIcon(props) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M6 9L12 15L18 9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </BaseIcon>
+  )
+}
+
+export function SearchIcon(props) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2" />
+      <path d="M20 20L16.2 16.2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </BaseIcon>
+  )
+}
+
 export function LogoutIcon(props) {
   return (
     <BaseIcon {...props}>

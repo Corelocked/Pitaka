@@ -9,6 +9,7 @@ function IncomeForm({ onAddIncome, editingIncome, onUpdateIncome, onCancelEdit, 
   const [date, setDate] = useState(getLocalDateInputValue())
   const [walletId, setWalletId] = useState('')
   const [message, setMessage] = useState('')
+  const [isError, setIsError] = useState(false)
   const [saving, setSaving] = useState(false)
 
   const selectedWallet = wallets.find((wallet) => wallet.id === walletId)
@@ -27,17 +28,21 @@ function IncomeForm({ onAddIncome, editingIncome, onUpdateIncome, onCancelEdit, 
     e.preventDefault()
     if (saving) return
     if (!source.trim() || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !date) {
+      setIsError(true)
       setMessage('Enter a source, a date, and an amount greater than zero.')
       return
     }
     setSaving(true)
     setMessage('')
+    setIsError(false)
     try {
       if (editingIncome) {
         await onUpdateIncome({ ...editingIncome, source: source.trim(), amount: parseFloat(amount), date, walletId: walletId || null, currency: activeCurrency })
+        setIsError(false)
         setMessage('Income updated successfully!')
       } else {
         await onAddIncome({ source: source.trim(), amount: parseFloat(amount), date, walletId: walletId || null, currency: activeCurrency })
+        setIsError(false)
         setMessage('Income added successfully!')
         setSource('')
         setAmount('')
@@ -45,6 +50,7 @@ function IncomeForm({ onAddIncome, editingIncome, onUpdateIncome, onCancelEdit, 
       }
     } catch (err) {
       console.error('Error submitting form:', err)
+      setIsError(true)
       setMessage('Error: ' + (err?.message || 'Failed'))
     } finally {
       setSaving(false)
@@ -111,7 +117,7 @@ function IncomeForm({ onAddIncome, editingIncome, onUpdateIncome, onCancelEdit, 
       </div>
 
       {message && (
-        <p className="form-error" role="status">{message}</p>
+        <p className={isError ? 'form-error' : 'form-status'} role={isError ? 'alert' : 'status'}>{message}</p>
       )}
 
       <div className="form-buttons">

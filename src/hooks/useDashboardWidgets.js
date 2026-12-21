@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { DEFAULT_CURRENCY, formatCurrency, formatCurrencySummary, getWalletCurrency, summarizeByCurrency } from '../utils/currency'
+import { parseLocalDate } from '../utils/date'
 
 const DashboardWidgets = registerPlugin('DashboardWidgets')
 
@@ -46,27 +47,28 @@ function formatMonthLabel(selectedMonth, selectedYear) {
 }
 
 function buildTransactionRows({ filteredIncomes, filteredExpenses, transfers, selectedMonth, selectedYear, walletBalances }) {
-  const getWalletName = (walletId) => walletBalances.find((wallet) => wallet.id === walletId)?.name || 'Unknown account'
+  const walletMap = new Map(walletBalances.map((wallet) => [wallet.id, wallet]))
+  const getWalletName = (walletId) => walletMap.get(walletId)?.name || 'Unknown account'
 
   return [
     ...filteredIncomes.map((income) => ({
       id: `income-${income.id || income.date}-${income.amount}`,
       date: income.date,
       label: income.source || 'Income',
-      value: `+${formatCurrency(income.amount || 0, income.currency || getWalletCurrency(walletBalances.find((wallet) => wallet.id === income.walletId)) || DEFAULT_CURRENCY)}`,
+      value: `+${formatCurrency(income.amount || 0, income.currency || getWalletCurrency(walletMap.get(income.walletId)) || DEFAULT_CURRENCY)}`,
       hint: getWalletName(income.walletId)
     })),
     ...filteredExpenses.map((expense) => ({
       id: `expense-${expense.id || expense.date}-${expense.amount}`,
       date: expense.date,
       label: expense.description || expense.category || 'Expense',
-      value: `-${formatCurrency(expense.amount || 0, expense.currency || getWalletCurrency(walletBalances.find((wallet) => wallet.id === expense.walletId)) || DEFAULT_CURRENCY)}`,
+      value: `-${formatCurrency(expense.amount || 0, expense.currency || getWalletCurrency(walletMap.get(expense.walletId)) || DEFAULT_CURRENCY)}`,
       hint: `${expense.category || 'Uncategorized'} • ${getWalletName(expense.walletId)}`
     })),
     ...transfers
       .filter((transfer) => {
-        const date = new Date(transfer.date)
-        return date.getMonth() === selectedMonth && date.getFullYear() === selectedYear
+        const date = parseLocalDate(transfer.date)
+        return date && date.getMonth() === selectedMonth && date.getFullYear() === selectedYear
       })
       .map((transfer) => ({
         id: `transfer-${transfer.id || transfer.date}-${transfer.amount}`,
@@ -74,11 +76,11 @@ function buildTransactionRows({ filteredIncomes, filteredExpenses, transfers, se
         label: transfer.toSavingsId
           ? `${getWalletName(transfer.fromWalletId)} to ${transfer.savingsGoalName || 'Savings'}`
           : `${getWalletName(transfer.fromWalletId)} to ${getWalletName(transfer.toWalletId)}`,
-        value: formatCurrency(transfer.amount || 0, transfer.currency || getWalletCurrency(walletBalances.find((wallet) => wallet.id === transfer.fromWalletId)) || DEFAULT_CURRENCY),
+        value: formatCurrency(transfer.amount || 0, transfer.currency || getWalletCurrency(walletMap.get(transfer.fromWalletId)) || DEFAULT_CURRENCY),
         hint: 'Transfer'
       }))
   ]
-    .sort((a, b) => new Date(b.date) - new Date(a.date))
+    .sort((a, b) => (parseLocalDate(b.date)?.getTime() || 0) - (parseLocalDate(a.date)?.getTime() || 0))
     .slice(0, 3)
 }
 

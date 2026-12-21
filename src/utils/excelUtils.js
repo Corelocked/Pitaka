@@ -22,7 +22,9 @@ export function exportToExcel(data) {
   // Summary section
   sections.push('=== SUMMARY ===')
   sections.push(`Export Date,${new Date().toISOString()}`)
-  sections.push(`Period,${getMonthName(selectedMonth)} ${selectedYear}`)
+  sections.push(
+    `Period,${selectedMonth != null && selectedYear != null ? `${getMonthName(selectedMonth)} ${selectedYear} (all records)` : 'All records'}`
+  )
   sections.push('')
 
   // Incomes
@@ -137,6 +139,17 @@ export function exportToExcel(data) {
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
+export function parseMoneyCsv(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
+  const cleaned = String(value || '')
+    .trim()
+    .replace(/,/g, '')
+    .replace(/^[^0-9.-]+/, '')
+  const parsed = parseFloat(cleaned)
+  return Number.isFinite(parsed) ? parsed : 0
 }
 
 // Import data from Excel CSV file
@@ -186,6 +199,7 @@ export function parseExcelCsv(text) {
     // Detect section headers
     if (cells[0]?.startsWith('===')) {
       sawSection = true
+      headers = []
       if (line.includes('INCOME')) currentSection = 'incomes'
       else if (line.includes('EXPENSES')) currentSection = 'expenses'
       else if (line.includes('TRANSFERS')) currentSection = 'transfers'
@@ -202,7 +216,7 @@ export function parseExcelCsv(text) {
     }
 
     // First line of each section is headers
-    if (headers.length === 0 || (cells[0] && (cells[0].includes('Date') || cells[0].includes('Name')))) {
+    if (headers.length === 0) {
       headers = cells
       continue
     }
@@ -220,25 +234,25 @@ export function parseExcelCsv(text) {
         result.incomes.push({
           date: row.date,
           source: row.source,
-          amount: parseFloat(row.amount) || 0,
-          walletName: row.wallet,
+          amount: parseMoneyCsv(row.amount),
+          walletName: row.wallet || row.account || '',
           notes: row.notes || ''
         })
       } else if (currentSection === 'expenses' && row.description) {
         result.expenses.push({
           date: row.date,
           description: row.description,
-          amount: parseFloat(row.amount) || 0,
+          amount: parseMoneyCsv(row.amount),
           category: row.category || '',
-          walletName: row.wallet,
+          walletName: row.wallet || row.account || '',
           notes: row.notes || ''
         })
-      } else if (currentSection === 'transfers' && row.from_wallet) {
+      } else if (currentSection === 'transfers' && (row.from_wallet || row.from_account)) {
         result.transfers.push({
           date: row.date,
-          fromWalletName: row.from_wallet,
-          toWalletName: row.to_wallet,
-          amount: parseFloat(row.amount) || 0,
+          fromWalletName: row.from_wallet || row.from_account || '',
+          toWalletName: row.to_wallet || row.to_account || '',
+          amount: parseMoneyCsv(row.amount),
           notes: row.notes || ''
         })
       } else if (currentSection === 'investments' && row.name) {
@@ -246,11 +260,11 @@ export function parseExcelCsv(text) {
           name: row.name,
           investmentType: row.type || 'other',
           ticker: row.ticker || '',
-          quantity: parseFloat(row.quantity) || 0,
-          purchasePrice: parseFloat(row.purchase_price) || 0,
+          quantity: parseMoneyCsv(row.quantity),
+          purchasePrice: parseMoneyCsv(row.purchase_price),
           currentValue: row.current_value === ''
-            ? parseFloat(row.purchase_price) || 0
-            : parseFloat(row.current_value) || 0,
+            ? parseMoneyCsv(row.purchase_price)
+            : parseMoneyCsv(row.current_value),
           purchaseDate: row.purchase_date,
           notes: row.notes || ''
         })
@@ -258,7 +272,7 @@ export function parseExcelCsv(text) {
         result.wallets.push({
           name: row.name,
           accountType: row.type || 'cash',
-          startingBalance: parseFloat(row.starting_balance) || 0,
+          startingBalance: parseMoneyCsv(row.starting_balance),
           description: row.description || ''
         })
       } else if (currentSection === 'categories' && row.name) {
@@ -269,11 +283,6 @@ export function parseExcelCsv(text) {
       }
     } catch (err) {
       console.warn('Skipping malformed row:', line, err)
-    }
-
-    // Reset headers for next section
-    if (i < rows.length - 1 && rows[i + 1][0]?.startsWith('===')) {
-      headers = []
     }
   }
 
@@ -328,9 +337,9 @@ function parseCsvRows(text) {
 
 // Escape CSV values
 function escapeCsv(value) {
-  if (!value) return ''
+  if (value === null || value === undefined || value === '') return ''
   const str = String(value)
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`
   }
   return str
@@ -386,4 +395,5 @@ Bitcoin,crypto,BTC,0.1,40000.00,45000.00,2024-02-01,Crypto investment`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(url), 0)
 }

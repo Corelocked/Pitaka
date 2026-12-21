@@ -1,4 +1,4 @@
-import React, { createContext, useEffect, useState } from 'react'
+import React, { createContext, useCallback, useEffect, useMemo, useState } from 'react'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithCredential, signInWithPopup, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, sendPasswordResetEmail } from 'firebase/auth'
 import { auth } from '../firebase'
@@ -35,7 +35,6 @@ export function FirebaseProvider({ children }) {
       unsubscribeProfile?.()
       unsubscribeProfile = null
       setUserProfile(null)
-      clearTimeout(authTimeout) // Clear the timeout since we got a response
       setAuthResolved(true)
 
       if (user) {
@@ -46,11 +45,13 @@ export function FirebaseProvider({ children }) {
           await userProfileService.ensureUserProfile(user)
           if (currentGeneration !== generation) return
           unsubscribeProfile = userProfileService.subscribeToUserProfile(user.uid, (profile) => {
+            clearTimeout(authTimeout)
             setUserProfile(profile)
             setLoading(false)
           })
         } catch (err) {
           if (currentGeneration !== generation) return
+          clearTimeout(authTimeout)
           console.error('Failed to initialize user profile:', err)
           setUserProfile(null)
           setError('Your profile could not load. Please check your connection and sign in again.')
@@ -58,6 +59,7 @@ export function FirebaseProvider({ children }) {
         }
       } else {
         // User is not authenticated, stay in loading state until they authenticate
+        clearTimeout(authTimeout)
         setUser(null)
         setUserProfile(null)
         setLoading(false)
@@ -72,7 +74,7 @@ export function FirebaseProvider({ children }) {
     }
   }, [])
 
-  const login = async (email, password) => {
+  const login = useCallback(async (email, password) => {
     try {
       setError(null)
       setLoading(true)
@@ -84,9 +86,9 @@ export function FirebaseProvider({ children }) {
       setLoading(false)
       throw err
     }
-  }
+  }, [])
 
-  const signup = async (email, password) => {
+  const signup = useCallback(async (email, password) => {
     try {
       setError(null)
       setLoading(true)
@@ -98,9 +100,9 @@ export function FirebaseProvider({ children }) {
       setLoading(false)
       throw err
     }
-  }
+  }, [])
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       setError(null)
       await signOut(auth)
@@ -113,9 +115,9 @@ export function FirebaseProvider({ children }) {
       setError(msg)
       throw err
     }
-  }
+  }, [])
 
-  const googleSignIn = async () => {
+  const googleSignIn = useCallback(async () => {
     try {
       setError(null)
       setLoading(true)
@@ -134,11 +136,13 @@ export function FirebaseProvider({ children }) {
       setLoading(false)
       throw err
     }
-  }
+  }, [])
 
   const isPro = userProfile?.plan === 'pro' || userProfile?.tags?.includes?.('pro')
 
-  const deleteAccount = async (password) => {
+  const resetPassword = useCallback((email) => sendPasswordResetEmail(auth, email.trim()), [])
+
+  const deleteAccount = useCallback(async (password) => {
     if (!user || accountDeleting) return
     setAccountDeleting(true)
     try {
@@ -167,9 +171,9 @@ export function FirebaseProvider({ children }) {
     } finally {
       setAccountDeleting(false)
     }
-  }
+  }, [user, accountDeleting, logout])
 
-  const value = {
+  const value = useMemo(() => ({
     user,
     userProfile,
     loading,
@@ -179,12 +183,12 @@ export function FirebaseProvider({ children }) {
     signup,
     logout,
     googleSignIn,
-    resetPassword: (email) => sendPasswordResetEmail(auth, email.trim()),
+    resetPassword,
     deleteAccount,
     accountDeleting,
     isAuthenticated: !!user,
     isPro
-  }
+  }), [user, userProfile, loading, authResolved, error, login, signup, logout, googleSignIn, resetPassword, deleteAccount, accountDeleting, isPro])
 
   return (
     <FirebaseContext.Provider value={value}>

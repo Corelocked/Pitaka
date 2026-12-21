@@ -9,11 +9,23 @@ import {
   orderBy,
   onSnapshot,
   getDoc,
+  getDocs,
   increment,
   setDoc,
   writeBatch
 } from 'firebase/firestore'
 import { db } from '../firebase'
+
+const BATCH_LIMIT = 450
+
+async function commitChunkedOperations(operations) {
+  for (let i = 0; i < operations.length; i += BATCH_LIMIT) {
+    const batch = writeBatch(db)
+    const slice = operations.slice(i, i + BATCH_LIMIT)
+    slice.forEach((op) => op(batch))
+    await batch.commit()
+  }
+}
 
 const COLLECTION_NAMES = {
   INCOMES: 'incomes',
@@ -156,12 +168,22 @@ export const recurringIncomeService = {
 // Expense operations
 export const expenseService = {
   addExpenses: async (expenses, userId) => {
-    const batch = writeBatch(db)
-    expenses.forEach((expense) => {
-      const ref = doc(collection(db, COLLECTION_NAMES.EXPENSES))
-      batch.set(ref, { ...expense, userId, createdAt: new Date(), updatedAt: new Date() })
-    })
-    await batch.commit()
+    const now = new Date()
+    await commitChunkedOperations(
+      expenses.map((expense) => (batch) => {
+        const ref = doc(collection(db, COLLECTION_NAMES.EXPENSES))
+        batch.set(ref, { ...expense, userId, createdAt: now, updatedAt: now })
+      })
+    )
+  },
+  updateExpensesBatch: async (updatesList) => {
+    const now = new Date()
+    await commitChunkedOperations(
+      updatesList.map(({ id, updates }) => (batch) => {
+        const ref = doc(db, COLLECTION_NAMES.EXPENSES, id)
+        batch.update(ref, { ...updates, updatedAt: now })
+      })
+    )
   },
   // Get all expenses for a user
   subscribeToExpenses: (userId, callback, metadataCallback) => {
@@ -255,6 +277,14 @@ export const savingsService = {
     const docRef = doc(db, COLLECTION_NAMES.SAVINGS, savingsId)
     await updateDoc(docRef, {
       ...updates,
+      updatedAt: new Date()
+    })
+  },
+
+  incrementSavings: async (savingsId, amount) => {
+    const docRef = doc(db, COLLECTION_NAMES.SAVINGS, savingsId)
+    await updateDoc(docRef, {
+      currentAmount: increment(amount),
       updatedAt: new Date()
     })
   },
@@ -354,6 +384,29 @@ export const budgetService = {
 
   deleteBudget: async (budgetId) => {
     await deleteDoc(doc(db, COLLECTION_NAMES.BUDGETS, budgetId))
+  },
+
+  getBudgetsForMonth: async (userId, monthKey) => {
+    const q = query(
+      collection(db, COLLECTION_NAMES.BUDGETS),
+      where('userId', '==', userId),
+      where('monthKey', '==', monthKey)
+    )
+    const snap = await getDocs(q)
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+  },
+
+  deleteBudgetsByCategory: async (userId, categoryId) => {
+    const q = query(
+      collection(db, COLLECTION_NAMES.BUDGETS),
+      where('userId', '==', userId),
+      where('categoryId', '==', categoryId)
+    )
+    const snap = await getDocs(q)
+    if (snap.empty) return
+    await commitChunkedOperations(
+      snap.docs.map((d) => (batch) => batch.delete(d.ref))
+    )
   }
 }
 
@@ -463,6 +516,18 @@ export const transferService = {
 
   deleteTransfer: async (transferId) => {
     await deleteDoc(doc(db, COLLECTION_NAMES.TRANSFERS, transferId))
+  },
+
+  deleteWalletToSavingsTransfer: async ({ transferId, savingsId, amount }) => {
+    const batch = writeBatch(db)
+    batch.delete(doc(db, COLLECTION_NAMES.TRANSFERS, transferId))
+    if (savingsId && amount > 0) {
+      batch.update(doc(db, COLLECTION_NAMES.SAVINGS, savingsId), {
+        currentAmount: increment(-amount),
+        updatedAt: new Date()
+      })
+    }
+    await batch.commit()
   }
 }
 

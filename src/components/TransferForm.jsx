@@ -4,7 +4,7 @@ import './Form.css'
 import { formatCurrency, getWalletCurrency } from '../utils/currency'
 import { getLocalDateInputValue } from '../utils/date'
 
-function TransferForm({ onAddTransfer, wallets }) {
+function TransferForm({ onAddTransfer, editingTransfer = null, onUpdateTransfer, onCancelEdit, wallets = [] }) {
   const [fromWalletId, setFromWalletId] = useState('')
   const [toWalletId, setToWalletId] = useState('')
   const [amount, setAmount] = useState('')
@@ -15,17 +15,35 @@ function TransferForm({ onAddTransfer, wallets }) {
 
   const fromWallet = wallets.find((wallet) => wallet.id === fromWalletId)
   const toWallet = wallets.find((wallet) => wallet.id === toWalletId)
-  const transferCurrency = fromWallet ? getWalletCurrency(fromWallet) : null
+  const transferCurrency = fromWallet ? getWalletCurrency(fromWallet) : (editingTransfer?.currency || null)
+  const numericAmount = parseFloat(amount) || 0
 
-  // Reset form when wallets change
   useEffect(() => {
-    if (wallets && wallets.length >= 2 && !fromWalletId) {
+    if (editingTransfer) {
+      setFromWalletId(editingTransfer.fromWalletId || '')
+      setToWalletId(editingTransfer.toWalletId || '')
+      setAmount(editingTransfer.amount != null ? String(editingTransfer.amount) : '')
+      setDate(editingTransfer.date || getLocalDateInputValue())
+      setNotes(editingTransfer.notes || '')
+      setError('')
+    } else if (wallets && wallets.length >= 2 && !fromWalletId) {
       setFromWalletId(wallets[0].id)
-      if (wallets.length > 1) {
-        setToWalletId(wallets[1].id)
-      }
+      setToWalletId(wallets[1].id)
     }
-  }, [wallets, fromWalletId])
+  }, [editingTransfer, wallets, fromWalletId])
+
+  const isOverdraft = Boolean(
+    fromWallet &&
+    fromWallet.accountType !== 'credit' &&
+    numericAmount > 0 &&
+    numericAmount > Number(fromWallet.balance || 0) + (editingTransfer?.fromWalletId === fromWallet.id ? Number(editingTransfer.amount || 0) : 0)
+  )
+
+  const handleSwapWallets = () => {
+    if (!fromWalletId || !toWalletId) return
+    setFromWalletId(toWalletId)
+    setToWalletId(fromWalletId)
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -54,22 +72,26 @@ function TransferForm({ onAddTransfer, wallets }) {
 
     setSaving(true)
     try {
-      await onAddTransfer({
+      const payload = {
         fromWalletId,
         toWalletId,
         amount: parseFloat(amount),
         currency: transferCurrency,
         date,
         notes
-      })
+      }
 
-      // Reset form
-      setAmount('')
-      setNotes('')
-      setDate(getLocalDateInputValue())
+      if (editingTransfer && onUpdateTransfer) {
+        await onUpdateTransfer(editingTransfer.id, payload)
+      } else {
+        await onAddTransfer(payload)
+        setAmount('')
+        setNotes('')
+        setDate(getLocalDateInputValue())
+      }
     } catch (err) {
       console.error('Transfer error:', err)
-      setError(err.message || 'Failed to add transfer')
+      setError(err.message || 'Failed to save transfer')
     } finally {
       setSaving(false)
     }
@@ -88,11 +110,11 @@ function TransferForm({ onAddTransfer, wallets }) {
     )
   }
 
-  const availableToWallets = wallets.filter(w => w.id !== fromWalletId)
+  const availableToWallets = wallets.filter((w) => w.id !== fromWalletId)
 
   return (
     <div className="form-container">
-      <h3 className="card-title"><TransferIcon size={18} /> Transfer Money</h3>
+      <h3 className="card-title"><TransferIcon size={18} /> {editingTransfer ? 'Edit Transfer' : 'Transfer Money'}</h3>
       <form onSubmit={handleSubmit} className="form">
         {error && <p className="form-error" role="alert">{error}</p>}
 
@@ -102,9 +124,8 @@ function TransferForm({ onAddTransfer, wallets }) {
             value={fromWalletId}
             onChange={(e) => {
               setFromWalletId(e.target.value)
-              // If current toWallet is same as new fromWallet, reset toWallet
               if (e.target.value === toWalletId) {
-                const available = wallets.filter(w => w.id !== e.target.value)
+                const available = wallets.filter((w) => w.id !== e.target.value)
                 if (available.length > 0) {
                   setToWalletId(available[0].id)
                 }
@@ -113,12 +134,25 @@ function TransferForm({ onAddTransfer, wallets }) {
             className="form-input"
             required
           >
-            {wallets.map(wallet => (
+            {wallets.map((wallet) => (
               <option key={wallet.id} value={wallet.id}>
                 {wallet.name} ({formatCurrency(wallet.balance || 0, getWalletCurrency(wallet))})
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="transfer-swap-row">
+          <button
+            type="button"
+            className="workspace-action-btn"
+            onClick={handleSwapWallets}
+            disabled={!fromWalletId || !toWalletId}
+            aria-label="Swap source and destination accounts"
+          >
+            <TransferIcon size={15} />
+            Swap accounts
+          </button>
         </div>
 
         <div className="form-group">
@@ -129,7 +163,7 @@ function TransferForm({ onAddTransfer, wallets }) {
             className="form-input"
             required
           >
-            {availableToWallets.map(wallet => (
+            {availableToWallets.map((wallet) => (
               <option key={wallet.id} value={wallet.id}>
                 {wallet.name} ({formatCurrency(wallet.balance || 0, getWalletCurrency(wallet))})
               </option>
@@ -142,12 +176,18 @@ function TransferForm({ onAddTransfer, wallets }) {
           <input id="transfer-field-3"
             type="number"
             step="0.01"
+            min="0.01"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             className="form-input"
             placeholder="0.00"
             required
           />
+          {isOverdraft && (
+            <small className="form-warning" role="status">
+              This exceeds {fromWallet.name}’s current balance ({formatCurrency(fromWallet.balance || 0, transferCurrency)}).
+            </small>
+          )}
         </div>
 
         <div className="form-group">
@@ -173,9 +213,18 @@ function TransferForm({ onAddTransfer, wallets }) {
           />
         </div>
 
-        <button type="submit" className="btn-submit" disabled={saving}>
-          {saving ? 'Saving…' : `Transfer ${transferCurrency ? formatCurrency(amount || 0, transferCurrency) : amount || '0.00'}`}
-        </button>
+        <div className="form-buttons">
+          <button type="submit" className="btn-submit" disabled={saving}>
+            {saving
+              ? 'Saving…'
+              : editingTransfer
+                ? 'Save transfer'
+                : `Transfer ${transferCurrency ? formatCurrency(amount || 0, transferCurrency) : amount || '0.00'}`}
+          </button>
+          {editingTransfer && onCancelEdit && (
+            <button type="button" onClick={onCancelEdit}>Cancel</button>
+          )}
+        </div>
       </form>
     </div>
   )

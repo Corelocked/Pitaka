@@ -93,7 +93,7 @@ function SavingsForm({ onAddSavings, editingSavings, onUpdateSavings, onCancelEd
         </select>
         {!isPro && (
           <small style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginTop: '4px', display: 'block' }}>
-            Basic goals can use `PHP` and `USD`. Pro unlocks the full currency list.
+            Basic goals can use PHP and USD. Pro unlocks the full currency list.
           </small>
         )}
       </div>

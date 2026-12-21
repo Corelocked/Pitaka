@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import DataTable from './DataTable'
 import { useConfirm } from '../contexts/useConfirm'
 import { IncomeIcon } from './Icons'
@@ -39,10 +40,12 @@ export default function RecurringIncomesTable({
   wallets = [],
   onEditRecurringIncome,
   onDeleteRecurringIncome,
+  onPostRecurringIncome,
   selectable = false,
   onBulkDelete
 }) {
   const confirm = useConfirm()
+  const [postingId, setPostingId] = useState(null)
   const walletNameById = (walletId) => wallets.find((wallet) => wallet.id === walletId)?.name || 'No account'
   const currencyFor = (row) => {
     const wallet = wallets.find((entry) => entry.id === row.walletId)
@@ -54,21 +57,20 @@ export default function RecurringIncomesTable({
       key: 'source',
       header: 'Source',
       className: 'col-name',
-      width: '220px',
+      width: '200px',
       render: (row) => row.source,
       sortable: true,
       sortValue: (row) => row.source
     },
-    { key: 'walletId', header: 'Account', className: 'col-wallet', width: '160px', render: (row) => walletNameById(row.walletId), sortable: true, sortValue: (row) => walletNameById(row.walletId) },
+    { key: 'walletId', header: 'Account', className: 'col-wallet', width: '150px', render: (row) => walletNameById(row.walletId), sortable: true, sortValue: (row) => walletNameById(row.walletId) },
     { key: 'amount', header: 'Amount', className: 'amount', width: '120px', render: (row) => formatCurrency(row.amount || 0, currencyFor(row)), sortable: true, sortValue: (row) => Number(row.amount || 0), mobileSummary: true },
-    { key: 'startDate', header: 'First Payout', className: 'col-date', width: '140px', render: (row) => row.startDate, sortable: true },
-    { key: 'interval', header: 'Interval', className: 'col-interval', width: '140px', render: (row) => formatInterval(row), sortable: true, sortValue: (row) => formatInterval(row) },
-    { key: 'nextDueDate', header: 'Next Run', className: 'col-date', width: '140px', render: (row) => row.nextDueDate || 'Pending', sortable: true },
-    ...(recurringIncomes.some(row => row.lastPostedAt || row.lastPostedDate || row.lastSkippedAt || row.lastSkippedDate) ? [{
+    { key: 'interval', header: 'Interval', className: 'col-interval', width: '130px', render: (row) => formatInterval(row), sortable: true, sortValue: (row) => formatInterval(row) },
+    { key: 'nextDueDate', header: 'Next Run', className: 'col-date', width: '130px', render: (row) => row.nextDueDate || row.startDate || 'Pending', sortable: true },
+    ...(recurringIncomes.some((row) => row.lastPostedAt || row.lastPostedDate || row.lastSkippedAt || row.lastSkippedDate) ? [{
       key: 'lastActivity',
       header: 'Last Activity',
       className: 'col-date table-audit-cell',
-      width: '160px',
+      width: '150px',
       render: (row) => {
         const audit = formatAuditStatus(row)
         return <span className={`table-audit-chip table-audit-chip--${audit.tone}`}>{audit.label}</span>
@@ -80,9 +82,25 @@ export default function RecurringIncomesTable({
       key: 'actions',
       header: 'Actions',
       className: 'col-actions actions',
-      width: '128px',
+      width: '190px',
       render: (row) => (
         <>
+          {onPostRecurringIncome && (
+            <button
+              className="edit-btn"
+              disabled={postingId === row.id}
+              onClick={async () => {
+                setPostingId(row.id)
+                try {
+                  await onPostRecurringIncome(row)
+                } finally {
+                  setPostingId(null)
+                }
+              }}
+            >
+              {postingId === row.id ? 'Posting…' : 'Post now'}
+            </button>
+          )}
           <button className="edit-btn" onClick={() => onEditRecurringIncome?.(row)}>Edit</button>
           <button
             className="delete-btn"

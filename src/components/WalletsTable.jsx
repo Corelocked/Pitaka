@@ -62,7 +62,7 @@ export default function WalletsTable({ wallets = [], balances = [], onEditWallet
     { key: 'balance', header: 'Balance', className: 'col-balance', width: '140px', render: r => formatCurrency(r.balance || 0, getWalletCurrency(r)), sortable: true, mobileSummary: true },
     { key: 'actions', header: 'Actions', className: 'col-actions actions', width: '128px', render: r => (
       <>
-        <button className="edit-btn" title="Edit" aria-label="Edit" onClick={() => { onEditWallet && onEditWallet(r) }}>Edit</button>
+        <button className="edit-btn" title="Edit" aria-label={`Edit ${r.name}`} onClick={() => { onEditWallet && onEditWallet(r) }}>Edit</button>
         <button className="delete-btn" title="Delete" aria-label={`Delete ${r.name}`} onClick={async () => {
           if (!await confirm({ title: 'Delete account?', description: `Remove "${r.name}"? This cannot be undone. Accounts with linked records must be kept to preserve your history.`, confirmText: 'Delete account' })) return
           setError('')

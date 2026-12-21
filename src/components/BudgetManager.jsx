@@ -17,7 +17,8 @@ export default function BudgetManager({
   categories = [],
   categoryBudgets = [],
   onSaveBudget,
-  onDeleteBudget
+  onDeleteBudget,
+  onCopyPreviousMonth
 }) {
   const [selectedCategoryId, setSelectedCategoryId] = useState('')
   const [amount, setAmount] = useState('')
@@ -26,6 +27,9 @@ export default function BudgetManager({
   const [editingCategoryId, setEditingCategoryId] = useState('')
   const [currency, setCurrency] = useState('PHP')
   const [error, setError] = useState('')
+  const [copyStatus, setCopyStatus] = useState('')
+  const [copying, setCopying] = useState(false)
+  const [rolloverUnspent, setRolloverUnspent] = useState(false)
   const amountRef = useRef(null)
   const confirm = useConfirm()
 
@@ -42,6 +46,7 @@ export default function BudgetManager({
 
     setSubmitting(true)
     setError('')
+    setCopyStatus('')
     try {
       await onSaveBudget({
         categoryId: selectedCategoryId,
@@ -61,6 +66,25 @@ export default function BudgetManager({
     }
   }
 
+  const handleCopyPrevious = async () => {
+    if (!onCopyPreviousMonth || copying) return
+    setCopying(true)
+    setError('')
+    setCopyStatus('')
+    try {
+      const { copied, skipped } = await onCopyPreviousMonth({ includeCarryover: rolloverUnspent })
+      if (copied > 0) {
+        setCopyStatus(`Copied ${copied} budget${copied === 1 ? '' : 's'} from last month${skipped ? ` (${skipped} already set)` : ''}.`)
+      } else {
+        setCopyStatus('No unbudgeted categories found in last month’s budgets.')
+      }
+    } catch (err) {
+      setError(err.message || 'Could not copy last month’s budgets.')
+    } finally {
+      setCopying(false)
+    }
+  }
+
   const startEdit = (entry) => {
     setSelectedCategoryId(entry.categoryId)
     setAmount(String(entry.amount || ''))
@@ -74,7 +98,9 @@ export default function BudgetManager({
     <div className="budget-manager">
       <form onSubmit={handleSubmit} className="form budget-manager-form">
         {error && <p className="form-error" role="alert">{error}</p>}
+        {copyStatus && <p className="form-status" role="status">{copyStatus}</p>}
         {categories.length === 0 && <p className="form-hint">Open Manage categories below to add your first category.</p>}
+
         <div className="form-group">
           <label htmlFor="budget-category">Category</label>
           <select
@@ -90,12 +116,6 @@ export default function BudgetManager({
           </select>
         </div>
 
-        <div className="form-group"><label htmlFor="budget-currency">Budget currency</label><select id="budget-currency" value={currency} onChange={(event) => setCurrency(event.target.value)}>{SUPPORTED_CURRENCIES.map((option) => <option key={option.code} value={option.code}>{option.code} — {option.label}</option>)}</select><small>Only expenses in this currency count toward this budget.</small></div>
-        <div className="form-group">
-          <label htmlFor="budget-carryover">Carryover <span className="field-optional">optional</span></label>
-          <input id="budget-carryover" type="number" min="0" step="0.01" value={carryover} onChange={(event) => setCarryover(event.target.value)} placeholder="0.00" />
-        </div>
-
         <div className="form-group">
           <label htmlFor="budget-amount">Monthly Budget</label>
           <input
@@ -109,6 +129,21 @@ export default function BudgetManager({
             placeholder="0.00"
             required
           />
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="budget-currency">Budget currency</label>
+          <select id="budget-currency" value={currency} onChange={(event) => setCurrency(event.target.value)}>
+            {SUPPORTED_CURRENCIES.map((option) => (
+              <option key={option.code} value={option.code}>{option.code} — {option.label}</option>
+            ))}
+          </select>
+          <small>Only expenses in this currency count toward this budget.</small>
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="budget-carryover">Carryover <span className="field-optional">optional</span></label>
+          <input id="budget-carryover" type="number" min="0" step="0.01" value={carryover} onChange={(event) => setCarryover(event.target.value)} placeholder="0.00" />
         </div>
 
         <div className="form-buttons">
@@ -131,6 +166,27 @@ export default function BudgetManager({
         </div>
       </form>
 
+      {onCopyPreviousMonth && availableCategories.length > 0 && (
+        <div className="budget-copy-bar">
+          <label className="budget-copy-toggle">
+            <input
+              type="checkbox"
+              checked={rolloverUnspent}
+              onChange={(e) => setRolloverUnspent(e.target.checked)}
+            />
+            <span>Roll over unspent balance into carryover</span>
+          </label>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleCopyPrevious}
+            disabled={copying}
+          >
+            {copying ? 'Copying…' : 'Copy last month’s budgets'}
+          </button>
+        </div>
+      )}
+
       <div className="card budget-coverage-card">
         <div className="card-header">
           <div>
@@ -141,7 +197,7 @@ export default function BudgetManager({
 
         <div className="budget-coverage-list">
           {!categoryBudgets.some((entry) => entry.hasBudget) && (
-            <div className="card-subtitle">No budgets set for this month. Choose a category and a limit above to get started.</div>
+            <div className="card-subtitle">No budgets set for this month. Choose a category and a limit above, or copy last month’s budgets.</div>
           )}
 
           {categoryBudgets.filter((entry) => entry.hasBudget).map((entry) => {
@@ -161,12 +217,11 @@ export default function BudgetManager({
                     </div>
                   </div>
                   {entry.hasBudget ? (
-                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <div className="budget-row-actions">
                       <button
                         type="button"
                         className="btn btn-secondary"
                         onClick={() => startEdit(entry)}
-                        style={{ minHeight: 'auto', padding: '8px 14px' }}
                       >
                         Edit
                       </button>
@@ -177,7 +232,6 @@ export default function BudgetManager({
                           if (!await confirm({ title: 'Remove budget?', description: 'Your transactions and category will stay saved.', confirmText: 'Remove budget' })) return
                           try { await onDeleteBudget(entry.budgetId) } catch (err) { setError(err.message || 'Could not remove this budget.') }
                         }}
-                        style={{ minHeight: 'auto', padding: '8px 14px' }}
                       >
                         Remove
                       </button>

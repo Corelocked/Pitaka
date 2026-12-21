@@ -1,4 +1,3 @@
-import { Fragment } from 'react'
 import {
   CategoryIcon,
   ExpenseIcon,
@@ -89,13 +88,12 @@ export default function PlanHub({
         </button>
       )}
       <div className="plan-tools">
-        {tools.map(({ view, title, description, detail, icon, pro }, index) => {
+        {tools.slice(0, 2).map(({ view, title, description, detail, icon, pro }) => {
           const Icon = icon
           return (
-            <Fragment key={view}>
-            {index === 2 && <h2 className="plan-section-title">Recurring & investing<span>Keep regular payments and long-term plans in view.</span></h2>}
             <button
-              className={`plan-tool${index < 2 ? ' plan-tool--primary' : ''}`}
+              key={view}
+              className="plan-tool plan-tool--primary"
               onClick={() => onNavigate(pro && !isPro ? 'pro' : view)}
             >
               <span className="plan-tool-icon">
@@ -108,9 +106,34 @@ export default function PlanHub({
               </span>
               <ChevronRightIcon size={20} />
             </button>
-            </Fragment>
           )
         })}
+        <h2 className="plan-section-title">
+          Recurring &amp; investing
+          <span>Keep regular payments and long-term plans in view.</span>
+        </h2>
+        <div className="plan-tools-secondary">
+          {tools.slice(2).map(({ view, title, description, detail, icon, pro }) => {
+            const Icon = icon
+            return (
+              <button
+                key={view}
+                className="plan-tool"
+                onClick={() => onNavigate(pro && !isPro ? 'pro' : view)}
+              >
+                <span className="plan-tool-icon">
+                  <Icon size={24} />
+                </span>
+                <span className="plan-tool-copy">
+                  <strong>{title}</strong>
+                  <span>{description}</span>
+                  <small>{detail}</small>
+                </span>
+                <ChevronRightIcon size={20} />
+              </button>
+            )
+          })}
+        </div>
       </div>
     </div>
   )

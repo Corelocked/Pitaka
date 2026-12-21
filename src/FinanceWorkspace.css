@@ -2346,3 +2346,711 @@ body .mobile-app .card {
     gap: 10px;
   }
 }
+
+
+/* ==========================================================================
+   Pitaka Polish, Charts, Insights, Debt Payoff & Budget Rollover
+   ========================================================================== */
+
+/* Header period mode toggle (Month / Year) */
+#root .mobile-app .period-mode-btn {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  font-family: var(--workspace-font);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#root .mobile-app .period-mode-btn.is-yearly {
+  background: var(--primary-light);
+  color: var(--text-accent);
+}
+
+/* Spending pace & forecast strip on Home */
+#root .mobile-app .overview-insights-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+#root .mobile-app .overview-insights-strip strong {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+#root .mobile-app .insight-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+#root .mobile-app .insight-pill--strong {
+  background: color-mix(in srgb, var(--income-color) 16%, transparent);
+  color: var(--income-color);
+}
+#root .mobile-app .insight-pill--steady {
+  background: var(--primary-light);
+  color: var(--text-accent);
+}
+#root .mobile-app .insight-pill--tight,
+#root .mobile-app .insight-pill--risky {
+  background: color-mix(in srgb, var(--expense-color) 16%, transparent);
+  color: var(--expense-color);
+}
+
+/* Interactive spending rows + SVG Donut, CashFlow Trend, Net Worth Sparkline */
+#root .mobile-app .overview-spending-btn {
+  width: 100%;
+  padding: 6px 8px;
+  margin-inline: -8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+#root .mobile-app .overview-spending-btn:hover {
+  background: var(--surface-muted);
+}
+#root .mobile-app .finance-donut-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+#root .mobile-app .finance-donut-label {
+  fill: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+}
+#root .mobile-app .finance-donut-value {
+  fill: var(--text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#root .mobile-app .overview-chart-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+#root .mobile-app .overview-chart-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+#root .mobile-app .overview-chart-tabs button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+#root .mobile-app .overview-chart-tabs button.active {
+  background: var(--card-background);
+  color: var(--text-primary);
+}
+#root .mobile-app .finance-trend-svg,
+#root .mobile-app .finance-sparkline-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+#root .mobile-app .trend-bar-income {
+  fill: var(--income-color);
+}
+#root .mobile-app .trend-bar-expense {
+  fill: var(--expense-color);
+}
+#root .mobile-app .trend-axis-label {
+  fill: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+}
+#root .mobile-app .finance-sparkline-wrap {
+  margin-bottom: 12px;
+}
+#root .mobile-app .finance-sparkline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+#root .mobile-app .finance-delta-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#root .mobile-app .finance-delta-pill.is-positive {
+  background: color-mix(in srgb, var(--income-color) 16%, transparent);
+  color: var(--income-color);
+}
+#root .mobile-app .finance-delta-pill.is-negative {
+  background: color-mix(in srgb, var(--expense-color) 16%, transparent);
+  color: var(--expense-color);
+}
+#root .mobile-app .sparkline-area {
+  fill: color-mix(in srgb, var(--primary-color) 14%, transparent);
+}
+#root .mobile-app .sparkline-line {
+  stroke: var(--primary-color);
+}
+#root .mobile-app .sparkline-dot {
+  fill: var(--primary-color);
+}
+
+/* Plan screen: balanced 3-column secondary row & tonal badge pill */
+#root .mobile-app .plan-tools-secondary {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--workspace-gap);
+}
+@media (min-width: 1024px) {
+  #root .mobile-app .plan-tools-secondary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+#root .mobile-app .plan-section-title {
+  margin-top: 20px;
+}
+#root .mobile-app .plan-tool-copy {
+  gap: 6px;
+}
+#root .mobile-app .plan-tool-copy > span {
+  max-width: 38ch;
+}
+#root .mobile-app .plan-tool-copy small {
+  display: inline-flex;
+  width: fit-content;
+  margin-top: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+/* Budgets & Categories polish */
+#root .mobile-app .budget-manager {
+  gap: 32px;
+}
+#root .mobile-app .budget-manager-form {
+  align-items: start;
+}
+#root .mobile-app .budget-manager-form > .form-buttons,
+#root .mobile-app .budget-manager-form > .form-status {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+}
+#root .mobile-app .budget-copy-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+#root .mobile-app .budget-copy-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+#root .mobile-app .budget-copy-toggle input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary-color);
+}
+#root .mobile-app .budget-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#root .mobile-app button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+#root .mobile-app .form-status {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--income-color) 14%, transparent);
+  color: var(--income-color);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+#root .mobile-app .form-warning {
+  display: block;
+  margin-top: 6px;
+  color: var(--expense-color);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+#root .mobile-app .transfer-swap-row {
+  display: flex;
+  justify-content: flex-start;
+}
+#root .mobile-app .workspace-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  color: var(--text-accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Credit & Debt Payoff panel */
+#root .mobile-app .credit-utilization-list {
+  display: grid;
+  gap: 16px;
+  margin-top: 12px;
+}
+#root .mobile-app .credit-utilization-row {
+  display: grid;
+  gap: 8px;
+}
+#root .mobile-app .credit-utilization-top,
+#root .mobile-app .credit-utilization-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+#root .mobile-app .credit-utilization-meta {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+#root .mobile-app .credit-status-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+#root .mobile-app .credit-status-badge.is-ok {
+  background: color-mix(in srgb, var(--income-color) 15%, transparent);
+  color: var(--income-color);
+}
+#root .mobile-app .credit-status-badge.is-warning {
+  background: color-mix(in srgb, #c78b2a 20%, transparent);
+  color: #b47817;
+}
+#root .mobile-app .credit-status-badge.is-maxed {
+  background: color-mix(in srgb, var(--expense-color) 18%, transparent);
+  color: var(--expense-color);
+}
+#root .mobile-app .credit-fill-warning {
+  background: #c78b2a;
+}
+#root .mobile-app .credit-fill-maxed {
+  background: var(--expense-color);
+}
+#root .mobile-app .debt-simulator {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+}
+#root .mobile-app .debt-slider-row {
+  display: grid;
+  gap: 8px;
+}
+#root .mobile-app .debt-slider-row input[type='range'] {
+  width: 100%;
+  accent-color: var(--primary-color);
+}
+#root .mobile-app .debt-sim-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-accent);
+}
+#root .mobile-app .debt-sim-highlight {
+  margin: 0;
+  color: var(--income-color);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+#root .mobile-app .savings-goal-pace {
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+/* Settings & disclosure polish (respects borderless assertion on summary) */
+#root .mobile-app .settings-preferences > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#root .mobile-app .settings-preferences > summary::-webkit-details-marker {
+  display: none;
+}
+#root .mobile-app .settings-preferences > summary .summary-copy {
+  display: grid;
+  gap: 2px;
+}
+#root .mobile-app .settings-preferences > summary .summary-copy span {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+#root .mobile-app .settings-preferences > summary .summary-chevron {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  transition: transform 160ms ease;
+}
+#root .mobile-app .settings-preferences[open] > summary .summary-chevron {
+  transform: rotate(90deg);
+}
+#root .mobile-app .settings-link {
+  border-bottom-color: color-mix(in srgb, var(--border-color) 35%, transparent);
+  border-radius: 12px;
+  padding-inline: 12px;
+  margin-inline: -12px;
+  transition: background-color 120ms ease;
+}
+#root .mobile-app .settings-link:hover {
+  background: var(--surface-muted);
+}
+@media (min-width: 1024px) {
+  #root .mobile-app :is(.settings-profile, .settings-links, .settings-preferences, .settings-data) {
+    max-width: 760px;
+  }
+}
+
+/* Activity & Accounts tonal input unification */
+#root .mobile-app .activity-tools select,
+#root .mobile-app .table-search-bar input {
+  background: var(--surface-muted);
+  border-color: transparent;
+}
+#root .mobile-app .activity-expand {
+  display: inline-grid;
+  place-items: center;
+  transition: transform 150ms ease;
+}
+#root .mobile-app .activity-entry[open] .activity-expand {
+  transform: rotate(180deg);
+}
+@media (min-width: 768px) {
+  #root .mobile-app .workspace-summary-stats:has(> :nth-child(2):last-child) {
+    grid-template-columns: repeat(2, minmax(180px, 260px));
+  }
+}
+
+
+/* ==========================================================================
+   Mobile UI Upgrade (<= 1023px & <= 767px)
+   ========================================================================== */
+
+@media (max-width: 1023px) {
+  #root .mobile-app {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Frosted native-feeling bottom bar with pill icon indicator */
+  #root .mobile-app .bottom-nav {
+    background: color-mix(in srgb, var(--card-background) 92%, transparent);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid color-mix(in srgb, var(--border-color) 45%, transparent);
+    padding-block: 6px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+
+  #root .mobile-app .bottom-nav-item {
+    gap: 3px;
+    border-radius: 12px;
+    transition: color 140ms ease, transform 120ms ease;
+  }
+
+  #root .mobile-app .bottom-nav-item:active {
+    transform: scale(0.95);
+  }
+
+  #root .mobile-app .bottom-nav-item.active {
+    background: transparent;
+    color: var(--text-accent);
+    font-weight: 700;
+  }
+
+  #root .mobile-app .bottom-nav-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    height: auto;
+    min-width: 48px;
+    min-height: 28px;
+    padding: 3px 12px;
+    border-radius: 999px;
+    transition: background-color 160ms ease, color 160ms ease;
+  }
+
+  #root .mobile-app .bottom-nav-icon svg {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+  }
+
+  #root .mobile-app .bottom-nav-item.active .bottom-nav-icon {
+    background: var(--primary-light);
+    color: var(--text-accent);
+  }
+
+  /* Elevated native-feeling bottom sheet */
+  #root .mobile-app .bottom-sheet {
+    border-radius: 24px 24px 0 0;
+    box-shadow: 0 -10px 36px rgba(16, 42, 67, 0.16);
+    animation: pitakaSheetUp 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  #root .mobile-app .bottom-sheet-handle {
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    opacity: 0.35;
+    margin-bottom: 10px;
+  }
+
+  #root .mobile-app .bottom-sheet .form > .form-buttons {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Tactile mobile row feedback */
+  #root .mobile-app :is(
+    .overview-transaction,
+    .overview-account,
+    .overview-goal,
+    .overview-spending-btn,
+    .plan-tool,
+    .settings-link,
+    .activity-entry > summary
+  ) {
+    transition: background-color 120ms ease, transform 120ms ease;
+  }
+
+  #root .mobile-app :is(
+    .overview-transaction,
+    .overview-account,
+    .overview-goal,
+    .overview-spending-btn,
+    .plan-tool,
+    .settings-link,
+    .activity-entry > summary
+  ):active {
+    transform: scale(0.985);
+  }
+}
+
+@media (max-width: 767px) {
+  /* Compact tonal period picker bar */
+  #root .mobile-app .header-actions {
+    align-items: center;
+    padding: 3px 4px;
+    border-radius: 14px;
+    background: var(--surface-muted);
+  }
+
+  #root .mobile-app .header-actions .period-mode-btn {
+    min-height: 40px;
+    padding: 6px 10px;
+    background: var(--card-background);
+    border-radius: 10px;
+  }
+
+  #root .mobile-app .header-actions .period-mode-btn.is-yearly {
+    background: var(--primary-light);
+    color: var(--text-accent);
+  }
+
+  #root .mobile-app .header-actions .period-select {
+    background: transparent;
+    border: 0;
+    min-height: 40px;
+    padding-inline: 6px;
+    text-align: center;
+    font-weight: 600;
+  }
+
+  #root .mobile-app .header-actions .icon-btn,
+  #root .mobile-app .header-actions .period-current {
+    flex: 0 0 40px;
+    min-width: 40px;
+    min-height: 40px;
+    border-radius: 10px;
+  }
+
+  #root .mobile-app .header-actions .period-current {
+    flex-basis: auto;
+    padding-inline: 10px;
+  }
+
+  /* Hero balance card polish on phones */
+  #root .mobile-app .overview-balance {
+    padding: 22px 20px;
+    border-radius: 20px;
+    background: linear-gradient(135deg, #064953 0%, #0b6673 58%, #0f766e 100%);
+  }
+
+  #root .mobile-app .overview-balance-value {
+    font-size: clamp(1.75rem, 7.5vw, 2.35rem);
+    letter-spacing: -0.025em;
+  }
+
+  #root .mobile-app .overview-balance-link {
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+
+  /* Quick actions: refined secondary buttons + press state */
+  #root .mobile-app .quick-actions .quick-action-btn:not(:first-child) {
+    background: var(--surface-muted);
+    border-color: transparent;
+  }
+
+  #root .mobile-app .quick-actions .quick-action-btn:active {
+    transform: scale(0.97);
+  }
+
+  /* Activity: 2-col dropdowns below search + horizontal pill chip rail */
+  #root .mobile-app .activity-tools {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  #root .mobile-app .activity-tools > .activity-search {
+    grid-column: 1 / -1;
+  }
+
+  #root .mobile-app .activity-tools > label:last-child:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+
+  #root .mobile-app .activity-filters {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 8px;
+    padding: 2px 0;
+    background: transparent;
+    border: 0;
+    scrollbar-width: none;
+  }
+
+  #root .mobile-app .activity-filters::-webkit-scrollbar {
+    display: none;
+  }
+
+  #root .mobile-app .activity-filters > button {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: var(--surface-muted);
+    white-space: nowrap;
+  }
+
+  #root .mobile-app .activity-filters > button.active {
+    background: var(--primary-light);
+    color: var(--text-accent);
+    font-weight: 700;
+  }
+
+  /* Settings profile card: aligned full-width Sign out on mobile */
+  #root .mobile-app .settings-profile {
+    grid-template-columns: 48px minmax(0, 1fr);
+    align-items: center;
+  }
+
+  #root .mobile-app .settings-profile > .btn {
+    grid-column: 1 / -1;
+    width: 100%;
+    justify-self: stretch;
+  }
+
+  /* Insights strip & budget copy bar compact on phones */
+  #root .mobile-app .overview-insights-strip {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 12px 14px;
+  }
+
+  #root .mobile-app .budget-copy-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  #root .mobile-app .budget-copy-bar > .btn {
+    width: 100%;
+  }
+}
+
+@keyframes pitakaSheetUp {
+  from {
+    transform: translateY(20px);
+    opacity: 0.85;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #root .mobile-app .bottom-sheet {
+    animation: none;
+  }
+  #root .mobile-app * {
+    transition-duration: 0.01ms !important;
+  }
+}

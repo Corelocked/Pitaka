@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { ActivityIcon, IncomeIcon, ExpenseIcon, TransferIcon } from './Icons'
+import { useEffect, useMemo, useState } from 'react'
+import { ActivityIcon, ChevronDownIcon, IncomeIcon, ExpenseIcon, SearchIcon, TransferIcon } from './Icons'
 import {
   formatCurrency,
   formatCurrencySummary,
@@ -24,22 +24,52 @@ export default function TransactionFeed({
   incomes,
   expenses,
   transfers,
-  wallets,
+  allIncomes,
+  allExpenses,
+  allTransfers,
+  wallets = [],
+  categories = [],
+  initialCategoryFilter = '',
+  initialWalletFilter = '',
   onEdit,
   onDelete,
   onAdd
 }) {
   const [type, setType] = useState('all')
   const [query, setQuery] = useState('')
-  const [accountId, setAccountId] = useState('')
+  const [accountId, setAccountId] = useState(initialWalletFilter)
+  const [categoryFilter, setCategoryFilter] = useState(initialCategoryFilter)
+  const [searchAllMonths, setSearchAllMonths] = useState(false)
   const [limit, setLimit] = useState(30)
   const [error, setError] = useState('')
   const [deleting, setDeleting] = useState(null)
   const confirm = useConfirm()
+
+  useEffect(() => {
+    setCategoryFilter(initialCategoryFilter || '')
+  }, [initialCategoryFilter])
+
+  useEffect(() => {
+    setAccountId(initialWalletFilter || '')
+  }, [initialWalletFilter])
+
+  const activeIncomes = searchAllMonths && allIncomes ? allIncomes : incomes
+  const activeExpenses = searchAllMonths && allExpenses ? allExpenses : expenses
+  const activeTransfers = searchAllMonths && allTransfers ? allTransfers : transfers
+
   const entries = useMemo(
-    () => buildTransactionFeed({ incomes, expenses, transfers, wallets }),
-    [incomes, expenses, transfers, wallets]
+    () => buildTransactionFeed({ incomes: activeIncomes, expenses: activeExpenses, transfers: activeTransfers, wallets }),
+    [activeIncomes, activeExpenses, activeTransfers, wallets]
   )
+
+  const categoryOptions = useMemo(() => {
+    const names = new Set((categories || []).map((c) => c.name).filter(Boolean))
+    entries.forEach((entry) => {
+      if (entry.type === 'expense' && entry.category) names.add(entry.category)
+    })
+    return [...names].sort((a, b) => a.localeCompare(b))
+  }, [categories, entries])
+
   const filtered = entries.filter(
     (entry) =>
       (type === 'all' || entry.type === type) &&
@@ -47,10 +77,12 @@ export default function TransactionFeed({
         [entry.walletId, entry.fromWalletId, entry.toWalletId].includes(
           accountId
         )) &&
+      (!categoryFilter || entry.category === categoryFilter) &&
       `${entry.title} ${entry.account} ${entry.category} ${entry.notes || ''} ${(entry.tags || []).join(' ')} ${entry.amount}`
         .toLowerCase()
         .includes(query.trim().toLowerCase())
   )
+
   const incomeTotal = formatCurrencySummary(
     summarizeByCurrency(
       filtered.filter((entry) => entry.type === 'income'),
@@ -65,11 +97,13 @@ export default function TransactionFeed({
       (entry) => entry.currency
     )
   )
-  const hasFilters = Boolean(query.trim() || accountId || type !== 'all')
+  const hasFilters = Boolean(query.trim() || accountId || categoryFilter || type !== 'all' || searchAllMonths)
   const clearFilters = () => {
     setQuery('')
     setType('all')
     setAccountId('')
+    setCategoryFilter('')
+    setSearchAllMonths(false)
     setLimit(30)
   }
 
@@ -114,11 +148,11 @@ export default function TransactionFeed({
         <div className="activity-tools">
           <label className="activity-search">
             <span className="sr-only">Search transactions</span>
-            <ActivityIcon size={18} />
+            <SearchIcon size={18} />
             <input
               type="search"
               value={query}
-              placeholder="Search transactions…"
+              placeholder={searchAllMonths ? 'Search all months…' : 'Search this period…'}
               onChange={(event) => {
                 setQuery(event.target.value)
                 setLimit(30)
@@ -142,6 +176,25 @@ export default function TransactionFeed({
               ))}
             </select>
           </label>
+          {categoryOptions.length > 0 && (
+            <label>
+              <span className="sr-only">Filter by category</span>
+              <select
+                value={categoryFilter}
+                onChange={(event) => {
+                  setCategoryFilter(event.target.value)
+                  setLimit(30)
+                }}
+              >
+                <option value="">All categories</option>
+                {categoryOptions.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         <div
           className="activity-filters"
@@ -162,11 +215,26 @@ export default function TransactionFeed({
               {option.label}
             </button>
           ))}
+          {allIncomes && allExpenses && (
+            <button
+              type="button"
+              aria-pressed={searchAllMonths}
+              className={searchAllMonths ? 'active' : ''}
+              onClick={() => {
+                setSearchAllMonths((v) => !v)
+                setLimit(30)
+              }}
+            >
+              All months
+            </button>
+          )}
         </div>
-        {hasFilters && filtered.length > 0 && <div className="activity-filter-status">
-          <span aria-live="polite">{filtered.length} matching transaction{filtered.length === 1 ? '' : 's'}</span>
-          <button type="button" className="text-action" onClick={clearFilters}>Clear filters</button>
-        </div>}
+        {hasFilters && filtered.length > 0 && (
+          <div className="activity-filter-status">
+            <span aria-live="polite">{filtered.length} matching transaction{filtered.length === 1 ? '' : 's'}</span>
+            <button type="button" className="text-action" onClick={clearFilters}>Clear filters</button>
+          </div>
+        )}
         {error && (
           <p className="form-error" role="alert">
             {error}
@@ -182,16 +250,12 @@ export default function TransactionFeed({
             </h3>
             <p>
               {entries.length
-                ? 'Try another search or account.'
+                ? (searchAllMonths ? 'Try another search, category, or account.' : 'Try another search, account, or tap "All months".')
                 : 'Record your first expense or income to see it here.'}
             </p>
             <button
               className="btn btn-primary"
-              onClick={() =>
-                entries.length
-                  ? clearFilters()
-                  : onAdd()
-              }
+              onClick={() => (entries.length ? clearFilters() : onAdd())}
             >
               {entries.length ? 'Clear filters' : 'Add a transaction'}
             </button>
@@ -207,6 +271,7 @@ export default function TransactionFeed({
                 month: 'short',
                 day: 'numeric'
               })
+              const canEdit = entry.type !== 'transfer' || (!entry.toSavingsId && entry.transferKind !== 'walletToSavings')
               return (
                 <div key={entry.key}>
                   {(index === 0 || visible[index - 1].date !== entry.date) && (
@@ -234,7 +299,7 @@ export default function TransactionFeed({
                         {formatCurrency(entry.amount, entry.currency)}
                       </span>
                       <span className="activity-expand" aria-hidden="true">
-                        ⌄
+                        <ChevronDownIcon size={16} />
                       </span>
                     </summary>
                     <div className="activity-entry-details">
@@ -244,7 +309,7 @@ export default function TransactionFeed({
                           ` · ${entry.tags.join(', ')}`}
                       </p>
                       <div>
-                        {entry.type !== 'transfer' && (
+                        {canEdit && (
                           <button
                             className="btn btn-secondary"
                             onClick={() => onEdit(entry)}

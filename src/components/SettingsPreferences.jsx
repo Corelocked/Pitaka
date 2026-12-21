@@ -1,4 +1,4 @@
-import { DownloadIcon } from './Icons'
+import { ChevronRightIcon, DownloadIcon } from './Icons'
 
 export default function SettingsPreferences({
   layouts,
@@ -22,7 +22,13 @@ export default function SettingsPreferences({
 
   return (
     <details className="settings-preferences">
-      <summary>Appearance & preferences<span>Theme, Home layout, privacy, and alerts</span></summary>
+      <summary>
+        <span className="summary-copy">
+          <strong>Appearance &amp; preferences</strong>
+          <span>Theme, Home layout, privacy, and alerts</span>
+        </span>
+        <ChevronRightIcon size={18} className="summary-chevron" />
+      </summary>
       <div className="settings-preferences-body">
         <section className="settings-group" aria-labelledby="settings-display-title">
           <h3 id="settings-display-title">Display</h3>
