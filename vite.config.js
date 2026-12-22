@@ -33,7 +33,13 @@ export default defineConfig({
             return 'react-vendor'
           }
 
-          return 'vendor'
+          // Only packages on the initial path share the eager vendor chunk. Others (e.g.
+          // @emailjs/browser) stay with their lazy importer so they are not preloaded.
+          if (id.includes('/@capacitor/') || id.includes('/react-router')) {
+            return 'vendor'
+          }
+
+          return undefined
         },
       },
     },

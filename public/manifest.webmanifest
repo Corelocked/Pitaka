@@ -4,8 +4,8 @@
   "description": "Personal finance tracking with offline-ready mobile access.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fbf9f8",
-  "theme_color": "#023616",
+  "background_color": "#f2f5f7",
+  "theme_color": "#0b6673",
   "orientation": "portrait",
   "icons": [
     {

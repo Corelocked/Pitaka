@@ -130,7 +130,7 @@ for (const scheme of ['light', 'dark'])
       .getByRole('button', { name: /^sign out$/i })
       .last()
       .click()
-    const dialogColors = await page.getByRole('dialog').evaluate((element) => {
+    const dialogColors = await page.getByRole('alertdialog').evaluate((element) => {
       const sample = document.createElement('span')
       sample.style.backgroundColor = 'var(--card-background)'
       element.append(sample)
@@ -306,16 +306,21 @@ test('entry saving, editing reset, dialog focus, and deletion confirmation', asy
     .getByRole('button', { name: /income/i })
     .click()
   await expect(dialog.getByLabel('Income Source')).toHaveValue('')
+  // New entries start in the amount field; Shift+Tab reaches the close button, then wraps
+  // to the last action in the sheet ("Save & add another" follows "Add income").
+  await expect(dialog.getByLabel(/Amount/)).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(dialog.getByRole('button', { name: 'Close sheet' })).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(
-    dialog.getByRole('button', { name: 'Add income', exact: true })
+    dialog.getByRole('button', { name: 'Save & add another', exact: true })
   ).toBeFocused()
   await page.keyboard.press('Escape')
+  // Single deletes happen immediately and offer Undo instead of a confirmation.
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
-  await expect(
-    page.getByRole('dialog', { name: 'Delete income?' })
-  ).toBeVisible()
-  await page.getByRole('button', { name: 'Keep transaction' }).click()
+  await expect(page.getByText('Side project', { exact: true })).toHaveCount(0)
+  await expect(page.locator('.toast')).toContainText('Income deleted')
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click()
   await expect(page.getByText('Side project', { exact: true })).toBeVisible()
 })
 
@@ -341,14 +346,14 @@ test('failed saves preserve input; older months never receive current net worth'
     .getByRole('button', { name: /expense/i })
     .click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Description', { exact: true }).fill('Groceries')
+  await dialog.getByLabel(/^Description/).fill('Groceries')
   await dialog
     .getByLabel('Category', { exact: true })
     .selectOption({ label: 'Food & groceries' })
   await dialog.getByLabel('Amount (PHP)', { exact: true }).fill('120.50')
   await dialog.getByRole('button', { name: 'Add expense', exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText('Could not save')
-  await expect(dialog.getByLabel('Description', { exact: true })).toHaveValue(
+  await expect(dialog.getByLabel(/^Description/)).toHaveValue(
     'Groceries'
   )
   await expect(
@@ -441,10 +446,10 @@ test('account, transfer, goal, and currency-specific budget workflows', async ({
     .getByRole('button', { name: 'Delete Travel cash', exact: true })
     .click()
   await page
-    .getByRole('dialog')
+    .getByRole('alertdialog')
     .getByRole('button', { name: 'Delete account', exact: true })
     .click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await expect(page.getByText('Travel cash', { exact: true })).toHaveCount(0)
 })
 
@@ -570,7 +575,7 @@ test('optional expense details survive saves and edits, with clear feedback', as
   await page.locator('.quick-actions button').first().click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByLabel('Notes', { exact: true })).toBeHidden()
-  await dialog.getByLabel('Description', { exact: true }).fill('Lunch with team')
+  await dialog.getByLabel(/^Description/).fill('Lunch with team')
   await dialog.getByLabel('Category', { exact: true }).selectOption({ label: 'Food & groceries' })
   await dialog.getByLabel('Amount (PHP)', { exact: true }).fill('20')
   await dialog.getByLabel(/^Account/).selectOption('bank')
@@ -902,6 +907,8 @@ test('mobile expense entry stays usable in a short viewport', async ({ page }) =
     return noteBox.y + noteBox.height <= saveBox.y
   }).toBeTruthy()
   await close.click()
+  // Typed values are guarded: closing asks before discarding them.
+  await page.getByRole('alertdialog', { name: 'Discard this entry?' }).getByRole('button', { name: 'Discard', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await page.setViewportSize({ width: 740, height: 360 })
   await nav(page).getByRole('button', { name: 'Activity', exact: true }).click()
@@ -939,5 +946,93 @@ test('mobile sheets follow the visible area when only the keyboard viewport shri
   await expect(notes).toBeFocused()
   await expect(notes).toHaveValue('Keep this field above the keyboard')
   await page.getByRole('button', { name: 'Close sheet', exact: true }).click()
+  // Typed values are guarded: closing asks before discarding them.
+  await page.getByRole('alertdialog', { name: 'Discard this entry?' }).getByRole('button', { name: 'Discard', exact: true }).click()
   await expect(dialog).toHaveCount(0)
+})
+
+test('update balance records a one-sided balance update, not income or spending', async ({ page }) => {
+  await mockAccount(page)
+  await page.goto('/accounts')
+  await expect(page.locator('.table-wrapper')).toBeVisible()
+  const update = page.getByRole('button', { name: 'Update balance of Everyday bank', exact: true })
+  if (!(await update.isVisible())) {
+    await page.locator('.table-mobile-summary-button').filter({ hasText: 'Everyday bank' }).click()
+  }
+  await update.click()
+  const dialog = page.getByRole('dialog')
+  // 25,000 start + 50,000 salary - 2,350.75 groceries
+  await expect(dialog.getByText('₱72,649.25', { exact: true })).toBeVisible()
+  await dialog.getByLabel('Actual balance now (PHP)').fill('70000')
+  await expect(dialog.locator('#reconcile-difference')).toContainText('−₱2,649.25')
+  await expect(dialog.locator('#reconcile-difference')).toContainText('Not counted as income or spending')
+  await dialog.getByLabel(/^Note/).fill('Bank fees')
+  await dialog.getByRole('button', { name: 'Update balance', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText(/Balance updated/)).toBeVisible()
+  const data = await page.evaluate(() => window.__fixtureData)
+  const adjustment = data.transfers.find((transfer) => transfer.transferKind === 'adjustment')
+  expect(adjustment).toMatchObject({ fromWalletId: 'bank', amount: 2649.25, currency: 'PHP', notes: 'Bank fees', reconciledBalance: 70000 })
+  expect(adjustment.toWalletId).toBeUndefined()
+  expect(data.incomes).toHaveLength(1)
+  expect(data.expenses).toHaveLength(2)
+  const bank = data.wallets.find((wallet) => wallet.id === 'bank')
+  expect(bank.lastReconciledBalance).toBe(70000)
+  expect(typeof bank.lastReconciledAt).toBe('string')
+  // Navigate in-app: a reload would reset the mocked data.
+  await nav(page).getByRole('button', { name: 'Activity', exact: true }).click()
+  const feed = page.getByRole('region', { name: 'Transaction history' })
+  await expect(feed.getByText('Balance update', { exact: true }).first()).toBeVisible()
+  await expect(feed.getByText('−₱2,649.25').first()).toBeVisible()
+  // Money in/out still only counts income and spending.
+  await expect(page.getByText('₱2,410.75', { exact: true }).first()).toBeVisible()
+})
+
+test('withdraw from a savings goal moves money back into an account', async ({ page }) => {
+  await mockAccount(page)
+  await page.goto('/wealth')
+  await page.getByRole('button', { name: 'Withdraw from Emergency fund', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Available to withdraw')).toBeVisible()
+  const amount = dialog.getByLabel('Amount (PHP)')
+  await amount.fill('20000')
+  await dialog.getByLabel('To account').selectOption('bank')
+  await dialog.getByRole('button', { name: 'Withdraw', exact: true }).click()
+  await expect(dialog.getByText('You can withdraw up to ₱18,000.00 from this goal.')).toBeVisible()
+  expect(await page.evaluate(() => window.__fixtureData.transfers.length)).toBe(0)
+  await amount.fill('5000')
+  await dialog.getByRole('button', { name: 'Withdraw', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText('Withdrew ₱5,000.00 from Emergency fund')).toBeVisible()
+  const data = await page.evaluate(() => window.__fixtureData)
+  expect(data.savings.find((goal) => goal.id === 'emergency').currentAmount).toBe(13000)
+  expect(data.transfers).toEqual([
+    expect.objectContaining({ transferKind: 'savingsWithdrawal', fromSavingsId: 'emergency', toWalletId: 'bank', amount: 5000, currency: 'PHP' })
+  ])
+  expect(data.incomes).toHaveLength(1)
+})
+
+test('recurring income can be paid twice a month on the 15th and month end', async ({ page }) => {
+  await mockAccount(page)
+  await page.goto('/recurring-income')
+  await page.getByRole('button', { name: '+ Add recurring income' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Income Source').fill('Kinsenas salary')
+  await dialog.getByLabel('Account', { exact: true }).selectOption('bank')
+  await dialog.getByLabel(/^Amount/).fill('15000')
+  const interval = dialog.getByLabel('Interval')
+  await expect(interval.locator('option[value="semimonthly"]')).toHaveText('Twice a month (15th & end of month)')
+  await expect(interval.locator('option[value="biweekly"]')).toHaveText('Every 2 weeks')
+  await interval.selectOption('semimonthly')
+  await expect(dialog.getByText(/Paid on the 15th and the last day of each month/)).toBeVisible()
+  await dialog.getByLabel('Start date').fill('2099-02-16')
+  await dialog.getByRole('button', { name: 'Add recurring income', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  const schedule = await page.evaluate(() => window.__fixtureData.recurringIncomes.find((entry) => entry.source === 'Kinsenas salary'))
+  // 2099 is not a leap year, so the first payday on or after Feb 16 is Feb 28.
+  expect(schedule).toMatchObject({ intervalType: 'semimonthly', customIntervalDays: null, startDate: '2099-02-16', nextDueDate: '2099-02-28', amount: 15000 })
+  const summary = page.locator('.table-mobile-summary-button').filter({ hasText: 'Kinsenas salary' })
+  if (await summary.isVisible()) await summary.click()
+  // The schedule shows its plain-language interval and monthly equivalent (2 paydays a month).
+  await expect(page.getByText('Twice a month · ₱30,000.00/mo', { exact: true }).filter({ visible: true }).first()).toBeVisible()
 })

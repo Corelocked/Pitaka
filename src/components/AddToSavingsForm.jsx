@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import './Form.css'
+import FormError from './FormError'
 import { DEFAULT_CURRENCY, formatCurrency, getWalletCurrency } from '../utils/currency'
 import { getLocalDateInputValue } from '../utils/date'
 
@@ -78,7 +79,7 @@ function AddToSavingsForm({ savings, wallets = [], onAddToSavings, initialSelect
 
   return (
     <form onSubmit={handleSubmit} className="form add-to-savings-form">
-      {error && <p className="form-error" role="alert">{error}</p>}
+      <FormError id="add-savings-form-error" message={error} />
 
       <div className="form-group">
         <label htmlFor="select-saving">Select Saving</label>

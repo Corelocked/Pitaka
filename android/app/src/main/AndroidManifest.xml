@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:allowBackup="false"
@@ -122,4 +123,12 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="com.android.vending.BILLING" />
+
+    <!-- Reminders (@capacitor/local-notifications). POST_NOTIFICATIONS is requested at runtime
+         only when the user turns reminders on (Android 13+). Reminders are scheduled as inexact
+         alarms (isExactNotification: false), so the plugin's exact-alarm permission is removed:
+         no "Alarms & reminders" prompt and no Play exact-alarm declaration needed. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:node="remove" />
 </manifest>

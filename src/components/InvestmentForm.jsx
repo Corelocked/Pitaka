@@ -3,6 +3,7 @@ import { TrendUpIcon } from './Icons'
 import { DEFAULT_CURRENCY, formatCurrency, getAllowedCurrencies, isCurrencyProOnly } from '../utils/currency'
 import { useFirebase } from '../hooks/useFirebase'
 import './Form.css'
+import FormError from './FormError'
 import { getLocalDateInputValue } from '../utils/date'
 
 function InvestmentForm({ onAddInvestment, editingInvestment, onUpdateInvestment, onCancelEdit }) {
@@ -122,7 +123,7 @@ function InvestmentForm({ onAddInvestment, editingInvestment, onUpdateInvestment
     <div className="form-container">
       <h3 className="card-title"><TrendUpIcon size={18} /> {editingInvestment ? 'Edit investment' : 'Add investment'}</h3>
       <form onSubmit={handleSubmit} className="form">
-        {error && <p className="form-error" role="alert">{error}</p>}
+        <FormError id="investment-form-error" message={error} />
 
         <div className="form-group">
           <label className="form-label" htmlFor="investment-field-1">Investment Name</label>
@@ -189,6 +190,7 @@ function InvestmentForm({ onAddInvestment, editingInvestment, onUpdateInvestment
           <label className="form-label" htmlFor="investment-field-5">Quantity/Shares</label>
           <input id="investment-field-5"
             type="number"
+            inputMode="decimal"
             step="0.00000001"
             value={quantity}
             onChange={(e) => setQuantity(e.target.value)}
@@ -202,6 +204,7 @@ function InvestmentForm({ onAddInvestment, editingInvestment, onUpdateInvestment
           <label className="form-label" htmlFor="investment-field-6">Purchase Price ({currency} per unit)</label>
           <input id="investment-field-6"
             type="number"
+            inputMode="decimal"
             step="0.01"
             value={purchasePrice}
             onChange={(e) => setPurchasePrice(e.target.value)}
@@ -215,6 +218,7 @@ function InvestmentForm({ onAddInvestment, editingInvestment, onUpdateInvestment
           <label className="form-label" htmlFor="investment-field-7">Current Value ({currency} per unit)</label>
           <input id="investment-field-7"
             type="number"
+            inputMode="decimal"
             step="0.01"
             value={currentValue}
             onChange={(e) => setCurrentValue(e.target.value)}

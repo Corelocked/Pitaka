@@ -10,6 +10,8 @@ import {
   onSnapshot,
   getDoc,
   getDocs,
+  getDocsFromServer,
+  documentId,
   increment,
   setDoc,
   writeBatch
@@ -27,6 +29,58 @@ async function commitChunkedOperations(operations) {
   }
 }
 
+function getManagedDocId(prefix, userId, parentId, date) {
+  return `${prefix}_${userId}_${parentId}_${String(date).replace(/[^a-zA-Z0-9_-]/g, '_')}`
+}
+
+// Ids (from the given list) that already exist on the server for this user.
+// Rules deny get() on missing docs, so existence is checked with an owner-scoped query.
+async function getExistingDocIds(collectionName, userId, docIds) {
+  const existing = new Set()
+  for (let i = 0; i < docIds.length; i += 10) {
+    const snapshot = await getDocsFromServer(query(
+      collection(db, collectionName),
+      where('userId', '==', userId),
+      where(documentId(), 'in', docIds.slice(i, i + 10))
+    ))
+    snapshot.docs.forEach((snapshotDoc) => existing.add(snapshotDoc.id))
+  }
+  return existing
+}
+
+// Creates each record only if its deterministic doc does not exist yet (never overwrites
+// a posted record edited elsewhere) and advances the schedule in the same batch.
+async function createManagedRecordsIfAbsent({ collectionName, records, scheduleCollectionName, scheduleId, scheduleUpdates }, userId) {
+  if (records.length >= BATCH_LIMIT) throw new Error('Too many records to post at once')
+
+  const existing = records.length
+    ? await getExistingDocIds(collectionName, userId, records.map((record) => record.id))
+    : new Set()
+  const now = new Date()
+  const batch = writeBatch(db)
+  let created = 0
+
+  records.forEach(({ id, data }) => {
+    if (existing.has(id)) return
+    batch.set(doc(db, collectionName, id), {
+      ...data,
+      userId,
+      createdAt: now
+    })
+    created++
+  })
+
+  if (scheduleId && scheduleUpdates) {
+    batch.update(doc(db, scheduleCollectionName, scheduleId), {
+      ...scheduleUpdates,
+      updatedAt: now
+    })
+  }
+
+  await batch.commit()
+  return { created, skipped: records.length - created }
+}
+
 const COLLECTION_NAMES = {
   INCOMES: 'incomes',
   RECURRING_INCOMES: 'recurringIncomes',
@@ -39,20 +93,56 @@ const COLLECTION_NAMES = {
   INVESTMENTS: 'investments',
   SUBSCRIPTIONS: 'subscriptions',
   NET_WORTH_SNAPSHOTS: 'netWorthSnapshots',
+  USER_SETTINGS: 'userSettings',
   USERS: 'users'
 }
 
+// Synced per-user settings live in userSettings/{uid} (the users/{uid} profile only accepts
+// email/displayName from clients).
+function userSettingsRef(userId) {
+  return doc(db, COLLECTION_NAMES.USER_SETTINGS, userId)
+}
+
+function getBudgetDocId(userId, monthKey, categoryId) {
+  const safeMonthKey = String(monthKey || '').replace(/[^a-zA-Z0-9_-]/g, '_')
+  const safeCategoryId = String(categoryId || '').replace(/[^a-zA-Z0-9_-]/g, '_')
+  return `budget_${userId}_${safeMonthKey}_${safeCategoryId}`
+}
+
+// currentAmount change for a savings goal. A change that empties the goal writes an exact 0
+// (floating-point increments could leave -0.0000001, which the rules reject).
+function savingsAmountChange(delta, currentAmount) {
+  if (Number.isFinite(Number(currentAmount))) {
+    const nextCents = Math.round(Number(currentAmount) * 100) + Math.round(delta * 100)
+    if (nextCents === 0) return 0
+  }
+  return increment(delta)
+}
+
+// Re-creates a deleted record under its original id (undo delete). Keeps every
+// stored field, including createdAt and recurring/subscription markers.
+async function restoreRecord(collectionName, record) {
+  if (!record?.id) throw new Error('Nothing to restore')
+  const { id, ...rest } = record
+  await setDoc(doc(db, collectionName, id), rest)
+  return id
+}
+
+// Metadata-only re-emits (pending write acknowledged, cache -> server) carry no
+// document changes, so only the sync metadata is forwarded for them.
 function subscribeWithMetadata(q, callback, metadataCallback, errorCallback) {
+  let first = true
   return onSnapshot(
     q,
     { includeMetadataChanges: true },
     (querySnapshot) => {
-      const items = querySnapshot.docs.map((snapshotDoc) => ({
-        id: snapshotDoc.id,
-        ...snapshotDoc.data()
-      }))
-
-      callback(items)
+      if (first || querySnapshot.docChanges().length > 0) {
+        first = false
+        callback(querySnapshot.docs.map((snapshotDoc) => ({
+          id: snapshotDoc.id,
+          ...snapshotDoc.data()
+        })))
+      }
       metadataCallback?.({
         hasPendingWrites: querySnapshot.metadata.hasPendingWrites,
         fromCache: querySnapshot.metadata.fromCache
@@ -97,7 +187,7 @@ export const incomeService = {
     }
 
     if (isManagedRecurringIncome && income?.date) {
-      const docId = `recurring_income_${userId}_${income.recurringIncomeId}_${String(income.date).replace(/[^a-zA-Z0-9_-]/g, '_')}`
+      const docId = getManagedDocId('recurring_income', userId, income.recurringIncomeId, income.date)
       const docRef = doc(db, COLLECTION_NAMES.INCOMES, docId)
       await setDoc(docRef, {
         ...income,
@@ -115,6 +205,20 @@ export const incomeService = {
     return docRef.id
   },
 
+  // Auto-post recurring income occurrences without overwriting existing ones
+  autoPostRecurringIncomes: async ({ recurringIncomeId, incomes, scheduleUpdates }, userId) => (
+    createManagedRecordsIfAbsent({
+      collectionName: COLLECTION_NAMES.INCOMES,
+      records: incomes.map((income) => ({
+        id: getManagedDocId('recurring_income', userId, recurringIncomeId, income.date),
+        data: { ...income, recurringIncomeId, postingSource: 'auto-next-due' }
+      })),
+      scheduleCollectionName: COLLECTION_NAMES.RECURRING_INCOMES,
+      scheduleId: recurringIncomeId,
+      scheduleUpdates
+    }, userId)
+  ),
+
   // Update income
   updateIncome: async (incomeId, updates) => {
     const docRef = doc(db, COLLECTION_NAMES.INCOMES, incomeId)
@@ -127,7 +231,10 @@ export const incomeService = {
   // Delete income
   deleteIncome: async (incomeId) => {
     await deleteDoc(doc(db, COLLECTION_NAMES.INCOMES, incomeId))
-  }
+  },
+
+  // Undo delete
+  restoreIncome: (record) => restoreRecord(COLLECTION_NAMES.INCOMES, record)
 }
 
 export const recurringIncomeService = {
@@ -216,7 +323,7 @@ export const expenseService = {
     }
 
     if (isManagedSubscriptionExpense && expense?.date) {
-      const docId = `subscription_${userId}_${expense.subscriptionId}_${String(expense.date).replace(/[^a-zA-Z0-9_-]/g, '_')}`
+      const docId = getManagedDocId('subscription', userId, expense.subscriptionId, expense.date)
       const docRef = doc(db, COLLECTION_NAMES.EXPENSES, docId)
       await setDoc(docRef, {
         ...expense,
@@ -234,6 +341,20 @@ export const expenseService = {
     return docRef.id
   },
 
+  // Auto-post subscription bills without overwriting existing ones
+  autoPostSubscriptionBills: async ({ subscriptionId, expenses, scheduleUpdates }, userId) => (
+    createManagedRecordsIfAbsent({
+      collectionName: COLLECTION_NAMES.EXPENSES,
+      records: expenses.map((expense) => ({
+        id: getManagedDocId('subscription', userId, subscriptionId, expense.date),
+        data: { ...expense, subscriptionId, postingSource: 'auto-next-due' }
+      })),
+      scheduleCollectionName: COLLECTION_NAMES.SUBSCRIPTIONS,
+      scheduleId: subscriptionId,
+      scheduleUpdates
+    }, userId)
+  ),
+
   // Update expense
   updateExpense: async (expenseId, updates) => {
     const docRef = doc(db, COLLECTION_NAMES.EXPENSES, expenseId)
@@ -246,7 +367,10 @@ export const expenseService = {
   // Delete expense
   deleteExpense: async (expenseId) => {
     await deleteDoc(doc(db, COLLECTION_NAMES.EXPENSES, expenseId))
-  }
+  },
+
+  // Undo delete
+  restoreExpense: (record) => restoreRecord(COLLECTION_NAMES.EXPENSES, record)
 }
 
 // Savings operations
@@ -289,9 +413,30 @@ export const savingsService = {
     })
   },
 
-  // Delete savings goal
-  deleteSavings: async (savingsId) => {
-    await deleteDoc(doc(db, COLLECTION_NAMES.SAVINGS, savingsId))
+  // Delete savings goal together with its linked wallet transfers (contributions and
+  // withdrawals), so the net contributions return to their source accounts
+  deleteSavings: async (savingsId, userId) => {
+    if (!userId) {
+      await deleteDoc(doc(db, COLLECTION_NAMES.SAVINGS, savingsId))
+      return
+    }
+
+    // Contributions (toSavingsId) and withdrawals (fromSavingsId) are both removed, so the
+    // accounts get back what was contributed minus what was already withdrawn.
+    const [contributions, withdrawals] = await Promise.all(['toSavingsId', 'fromSavingsId'].map((field) => getDocs(query(
+      collection(db, COLLECTION_NAMES.TRANSFERS),
+      where('userId', '==', userId),
+      where(field, '==', savingsId)
+    ))))
+    const linkedDocs = [...contributions.docs, ...withdrawals.docs]
+    if (linkedDocs.length >= BATCH_LIMIT) {
+      throw new Error('This goal has too many contributions to delete at once')
+    }
+
+    const batch = writeBatch(db)
+    linkedDocs.forEach((transferDoc) => batch.delete(transferDoc.ref))
+    batch.delete(doc(db, COLLECTION_NAMES.SAVINGS, savingsId))
+    await batch.commit()
   },
 
   fundSavingsFromWallet: async ({ savingsId, transfer, amount }, userId) => {
@@ -307,6 +452,28 @@ export const savingsService = {
     batch.update(savingsRef, {
       currentAmount: increment(amount),
       updatedAt: new Date()
+    })
+
+    await batch.commit()
+    return transferRef.id
+  },
+
+  // Savings goal -> account withdrawal: the transfer and the goal decrement commit together.
+  // currentAmount is the goal's amount the caller validated against (used to write an exact 0).
+  withdrawToWallet: async ({ savingsId, transfer, amount, currentAmount }, userId) => {
+    const batch = writeBatch(db)
+    const transferRef = doc(collection(db, COLLECTION_NAMES.TRANSFERS))
+    const now = new Date()
+
+    batch.set(transferRef, {
+      ...transfer,
+      fromSavingsId: savingsId,
+      userId,
+      createdAt: now
+    })
+    batch.update(doc(db, COLLECTION_NAMES.SAVINGS, savingsId), {
+      currentAmount: savingsAmountChange(-amount, currentAmount),
+      updatedAt: now
     })
 
     await batch.commit()
@@ -349,6 +516,28 @@ export const categoryService = {
   // Delete category
   deleteCategory: async (categoryId) => {
     await deleteDoc(doc(db, COLLECTION_NAMES.CATEGORIES, categoryId))
+  },
+
+  // One-time starter set for a new user. Deterministic ids make a second device's attempt a
+  // no-op; categories that already exist on the server are never overwritten. The seeded
+  // marker is written in the same batch so deleting categories later never re-seeds.
+  seedStarterCategories: async (categories, userId) => {
+    const records = categories.map((category) => ({
+      id: `starter_${userId}_${String(category.key || category.name).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      data: { name: category.name, description: category.description || '' }
+    }))
+    const existing = await getExistingDocIds(COLLECTION_NAMES.CATEGORIES, userId, records.map((record) => record.id))
+    const now = new Date()
+    const batch = writeBatch(db)
+    let created = 0
+    records.forEach(({ id, data }) => {
+      if (existing.has(id)) return
+      batch.set(doc(db, COLLECTION_NAMES.CATEGORIES, id), { ...data, isStarter: true, userId, createdAt: now })
+      created++
+    })
+    batch.set(userSettingsRef(userId), { userId, starterCategoriesSeededAt: now, updatedAt: now }, { merge: true })
+    await batch.commit()
+    return { created }
   }
 }
 
@@ -367,9 +556,7 @@ export const budgetService = {
   },
 
   upsertBudget: async (budget, userId) => {
-    const safeMonthKey = String(budget.monthKey || '').replace(/[^a-zA-Z0-9_-]/g, '_')
-    const safeCategoryId = String(budget.categoryId || '').replace(/[^a-zA-Z0-9_-]/g, '_')
-    const budgetId = `budget_${userId}_${safeMonthKey}_${safeCategoryId}`
+    const budgetId = getBudgetDocId(userId, budget.monthKey, budget.categoryId)
     const docRef = doc(db, COLLECTION_NAMES.BUDGETS, budgetId)
 
     await setDoc(docRef, {
@@ -386,6 +573,16 @@ export const budgetService = {
     await deleteDoc(doc(db, COLLECTION_NAMES.BUDGETS, budgetId))
   },
 
+  // fromServer: skip the offline cache (which only holds months whose listener has run);
+  // rejects when the server can't be reached.
+  getAllBudgets: async (userId, { fromServer = false } = {}) => {
+    const snap = await (fromServer ? getDocsFromServer : getDocs)(query(
+      collection(db, COLLECTION_NAMES.BUDGETS),
+      where('userId', '==', userId)
+    ))
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+  },
+
   getBudgetsForMonth: async (userId, monthKey) => {
     const q = query(
       collection(db, COLLECTION_NAMES.BUDGETS),
@@ -394,6 +591,32 @@ export const budgetService = {
     )
     const snap = await getDocs(q)
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+  },
+
+  // "Repeat budgets monthly": creates each budget only if its (month, category) doc does not
+  // exist yet and marks the month as auto-copied in the same batch, so two devices copying at
+  // once write the same docs and a budget the user later deletes is never copied back.
+  autoCopyBudgets: async ({ monthKey, budgets }, userId) => {
+    if (budgets.length >= BATCH_LIMIT) throw new Error('Too many budgets to copy at once')
+    const records = budgets.map((budget) => ({ id: getBudgetDocId(userId, monthKey, budget.categoryId), budget }))
+    const existing = records.length
+      ? await getExistingDocIds(COLLECTION_NAMES.BUDGETS, userId, records.map((record) => record.id))
+      : new Set()
+    const now = new Date()
+    const batch = writeBatch(db)
+    let copied = 0
+    records.forEach(({ id, budget }) => {
+      if (existing.has(id)) return
+      batch.set(doc(db, COLLECTION_NAMES.BUDGETS, id), { ...budget, monthKey, userId, createdAt: now, updatedAt: now })
+      copied++
+    })
+    batch.set(userSettingsRef(userId), {
+      userId,
+      budgetAutoCopiedMonths: { [monthKey]: true },
+      updatedAt: now
+    }, { merge: true })
+    await batch.commit()
+    return { copied, skipped: records.length - copied }
   },
 
   deleteBudgetsByCategory: async (userId, categoryId) => {
@@ -422,13 +645,16 @@ export const walletService = {
 
     // Provide an error handler to avoid uncaught errors when Firestore
     // requires a composite index or permissions block the query.
+    let first = true
     const unsubscribe = onSnapshot(
       q,
       { includeMetadataChanges: true },
       (querySnapshot) => {
         try {
-          const wallets = querySnapshot.docs.map(d => ({ id: d.id, ...d.data() }))
-          callback(wallets || [])
+          if (first || querySnapshot.docChanges().length > 0) {
+            first = false
+            callback(querySnapshot.docs.map(d => ({ id: d.id, ...d.data() })))
+          }
           metadataCallback?.({
             hasPendingWrites: querySnapshot.metadata.hasPendingWrites,
             fromCache: querySnapshot.metadata.fromCache
@@ -478,6 +704,22 @@ export const walletService = {
     const snap = await getDoc(docRef)
     if (!snap.exists()) return null
     return { id: snap.id, ...snap.data() }
+  },
+
+  // "Update balance": writes the one-sided adjustment transfer (when there is a difference)
+  // and the wallet's lastReconciled* fields in one batch. Returns the transfer id or null.
+  reconcileWallet: async ({ walletId, transfer, walletUpdates }, userId) => {
+    const batch = writeBatch(db)
+    const now = new Date()
+    let transferId = null
+    if (transfer) {
+      const transferRef = doc(collection(db, COLLECTION_NAMES.TRANSFERS))
+      transferId = transferRef.id
+      batch.set(transferRef, { ...transfer, userId, createdAt: now })
+    }
+    batch.update(doc(db, COLLECTION_NAMES.WALLETS, walletId), { ...walletUpdates, updatedAt: now })
+    await batch.commit()
+    return transferId
   }
 }
 
@@ -518,16 +760,49 @@ export const transferService = {
     await deleteDoc(doc(db, COLLECTION_NAMES.TRANSFERS, transferId))
   },
 
-  deleteWalletToSavingsTransfer: async ({ transferId, savingsId, amount }) => {
+  // Undo delete
+  restoreTransfer: (record) => restoreRecord(COLLECTION_NAMES.TRANSFERS, record),
+
+  deleteWalletToSavingsTransfer: async ({ transferId, savingsId, amount, currentAmount }) => {
     const batch = writeBatch(db)
     batch.delete(doc(db, COLLECTION_NAMES.TRANSFERS, transferId))
     if (savingsId && amount > 0) {
       batch.update(doc(db, COLLECTION_NAMES.SAVINGS, savingsId), {
-        currentAmount: increment(-amount),
+        currentAmount: savingsAmountChange(-amount, currentAmount),
         updatedAt: new Date()
       })
     }
     await batch.commit()
+  },
+
+  // Deleting a savings withdrawal puts the money back into its goal.
+  deleteSavingsWithdrawalTransfer: async ({ transferId, savingsId, amount }) => {
+    const batch = writeBatch(db)
+    batch.delete(doc(db, COLLECTION_NAMES.TRANSFERS, transferId))
+    if (savingsId && amount > 0) {
+      batch.update(doc(db, COLLECTION_NAMES.SAVINGS, savingsId), {
+        currentAmount: increment(amount),
+        updatedAt: new Date()
+      })
+    }
+    await batch.commit()
+  },
+
+  // Undo delete of a contribution (savingsDelta > 0) or withdrawal (savingsDelta < 0):
+  // re-creates the transfer under its id and re-applies its effect on the goal.
+  restoreSavingsLinkedTransfer: async ({ record, savingsId, savingsDelta, currentAmount }) => {
+    if (!record?.id) throw new Error('Nothing to restore')
+    const { id, ...rest } = record
+    const batch = writeBatch(db)
+    batch.set(doc(db, COLLECTION_NAMES.TRANSFERS, id), rest)
+    if (savingsId && savingsDelta) {
+      batch.update(doc(db, COLLECTION_NAMES.SAVINGS, savingsId), {
+        currentAmount: savingsAmountChange(savingsDelta, currentAmount),
+        updatedAt: new Date()
+      })
+    }
+    await batch.commit()
+    return id
   }
 }
 
@@ -631,6 +906,35 @@ export const netWorthSnapshotService = {
     }, { merge: true })
 
     return snapshotId
+  }
+}
+
+export const userSettingsService = {
+  // callback(settings | null): null until the settings doc is first written.
+  subscribeToSettings: (userId, callback, metadataCallback) => (
+    onSnapshot(
+      userSettingsRef(userId),
+      { includeMetadataChanges: true },
+      (snapshotDoc) => {
+        callback(snapshotDoc.exists() ? { id: snapshotDoc.id, ...snapshotDoc.data() } : null)
+        metadataCallback?.({
+          hasPendingWrites: snapshotDoc.metadata.hasPendingWrites,
+          fromCache: snapshotDoc.metadata.fromCache
+        })
+      },
+      (err) => {
+        console.error('User settings snapshot error:', err)
+        metadataCallback?.({ error: err.message || 'Could not load your settings.' })
+      }
+    )
+  ),
+
+  updateSettings: async (userId, updates) => {
+    await setDoc(userSettingsRef(userId), {
+      ...updates,
+      userId,
+      updatedAt: new Date()
+    }, { merge: true })
   }
 }
 

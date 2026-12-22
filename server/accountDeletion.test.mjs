@@ -21,6 +21,8 @@ function fixture(fail = false) {
   }
   return { db, rows, log }
 }
+// Synced settings (repeat budgets, reminders, starter-category marker) are user data too.
+assert.ok(ACCOUNT_COLLECTIONS.includes('userSettings'))
 const good = fixture()
 await deleteAccountData(good.db, 'owner', async (uid) => { assert.equal(uid, 'owner'); good.log.push('identity deleted') })
 assert.deepEqual(good.log[0], { deletionPending: true })

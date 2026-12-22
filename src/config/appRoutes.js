@@ -2,14 +2,14 @@ export const DASHBOARD_LAYOUTS = [
   {
     id: 'overview',
     name: 'Overview',
-    description: 'Balances, recent activity, spending, and savings goals.',
-    widgets: ['recent-activity', 'spending', 'accounts', 'savings']
+    description: 'Balances, recent activity, budgets, spending, and savings goals.',
+    widgets: ['recent-activity', 'budgets', 'spending', 'accounts', 'savings']
   },
   {
     id: 'cashflow',
     name: 'Cash Flow',
-    description: 'Income and spending trends, recent activity, and upcoming bills.',
-    widgets: ['cashflow-chart', 'recent-activity', 'spending', 'upcoming-bills']
+    description: 'Income and spending trends, recent activity, budgets, and upcoming bills.',
+    widgets: ['cashflow-chart', 'recent-activity', 'spending', 'budgets', 'upcoming-bills']
   },
   {
     id: 'growth',

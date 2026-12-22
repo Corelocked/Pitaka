@@ -141,4 +141,93 @@ import { runCsvImport, runJsonRestore } from './importBackup.js'
   assert.equal(existing.transfers.length, 2)
 }
 
+// Savings withdrawals and balance updates restore with remapped ids and no undefined fields
+{
+  const existing = { wallets: [], savings: [], transfers: [], incomes: [], expenses: [], categories: [] }
+  let next = 0
+  const add = (collection) => async (item) => {
+    const id = `new-${++next}`
+    existing[collection].push({ ...item, id })
+    return id
+  }
+  const actions = { addWallet: add('wallets'), addSavings: add('savings'), addTransfer: add('transfers') }
+  const backupData = {
+    wallets: [{ id: 'old-gcash', name: 'GCash', accountType: 'ewallet', startingBalance: 0, currency: 'PHP', lastReconciledAt: '2026-12-01T10:00:00.000Z', lastReconciledBalance: 520 }],
+    savings: [{ id: 'old-goal', goal: 'Emergency', targetAmount: 5000, currentAmount: 300, currency: 'PHP' }],
+    transfers: [
+      { id: 't1', date: '2026-12-01', amount: 500, fromWalletId: 'old-gcash', toSavingsId: 'old-goal', transferKind: 'walletToSavings', notes: '' },
+      { id: 't2', date: '2026-12-01', amount: 200, fromSavingsId: 'old-goal', toWalletId: 'old-gcash', transferKind: 'savingsWithdrawal', notes: '' },
+      { id: 't3', date: '2026-12-01', amount: 200, toWalletId: 'old-gcash', transferKind: 'adjustment', notes: '' },
+      { id: 't4', date: '2026-12-01', amount: 200, fromWalletId: 'old-gcash', transferKind: 'adjustment', notes: '' }
+    ]
+  }
+  const res = await runJsonRestore({ backupData, existing, actions })
+  assert.deepEqual(res, { restored: 6, skipped: 0 }, 'A withdrawal and an adjustment with the same date/amount are distinct')
+  const [gcash] = existing.wallets
+  const [goal] = existing.savings
+  assert.equal(gcash.lastReconciledBalance, 520)
+  const [contribution, withdrawal, increase, decrease] = existing.transfers
+  assert.equal(contribution.toSavingsId, goal.id)
+  assert.equal(withdrawal.fromSavingsId, goal.id)
+  assert.equal(withdrawal.toWalletId, gcash.id)
+  assert.equal(withdrawal.transferKind, 'savingsWithdrawal')
+  assert.equal(increase.toWalletId, gcash.id)
+  assert.equal(decrease.fromWalletId, gcash.id)
+  for (const transfer of existing.transfers) {
+    assert.ok(Object.values(transfer).every((value) => value !== undefined), 'no undefined fields reach Firestore')
+  }
+  const again = await runJsonRestore({ backupData, existing, actions })
+  assert.deepEqual(again, { restored: 0, skipped: 6 })
+}
+
+// Version-1 backups have no budgets: restore works without an upsertBudget action.
+{
+  const actions = {
+    addCategory: async () => 'c-1',
+    addExpense: async () => 'e-1'
+  }
+  const res = await runJsonRestore({
+    backupData: { categories: [{ id: 'old-c', name: 'Food' }], expenses: [{ date: '2026-01-02', description: 'Rice', amount: 40, categoryId: 'old-c' }] },
+    existing: { categories: [], expenses: [] },
+    actions
+  })
+  assert.deepEqual(res, { restored: 2, skipped: 0 })
+}
+
+// Version-2 backups restore budgets after categories, remapping categoryId by name,
+// skipping duplicates (monthKey + category name) and budgets whose category is unknown.
+{
+  const budgets = []
+  let seq = 0
+  const actions = {
+    addCategory: async () => `new-c-${++seq}`,
+    upsertBudget: async (budget) => { budgets.push(budget) }
+  }
+  const existing = {
+    categories: [{ id: 'cur-food', name: 'Food' }],
+    budgets: [{ id: 'b-existing', monthKey: '2026-11', categoryId: 'cur-food', categoryName: 'Old food name', amount: 3000 }]
+  }
+  const res = await runJsonRestore({
+    backupData: {
+      categories: [{ id: 'old-food', name: 'food' }, { id: 'old-transport', name: 'Transport' }],
+      budgets: [
+        { monthKey: '2026-11', categoryId: 'old-food', categoryName: 'Food', amount: 3000 }, // already exists
+        { monthKey: '2026-12', categoryId: 'old-food', categoryName: 'Food', amount: 3500, carryover: 200, currency: 'PHP' },
+        { monthKey: '2026-12', categoryId: 'old-transport', categoryName: 'Transport', amount: 1500 },
+        { monthKey: '2026-12', categoryId: 'old-transport', categoryName: 'transport ', amount: 1500 }, // duplicate in file
+        { monthKey: '2026-12', categoryId: 'old-gone', categoryName: 'Gone', amount: 900 }, // unknown category
+        { monthKey: 'bad', categoryId: 'old-food', categoryName: 'Food', amount: 100 } // invalid month
+      ]
+    },
+    existing,
+    actions
+  })
+  // food category matched existing (skipped), Transport created, 2 budgets restored, 4 budgets skipped
+  assert.deepEqual(res, { restored: 3, skipped: 5 })
+  assert.deepEqual(budgets, [
+    { monthKey: '2026-12', categoryId: 'cur-food', categoryName: 'Food', amount: 3500, carryover: 200, currency: 'PHP' },
+    { monthKey: '2026-12', categoryId: 'new-c-1', categoryName: 'Transport', amount: 1500, carryover: 0 }
+  ])
+}
+
 console.log('importBackup checks passed')

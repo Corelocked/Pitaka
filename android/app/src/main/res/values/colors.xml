@@ -1,23 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#023616</color>
-    <color name="colorPrimaryDark">#01240F</color>
-    <color name="colorAccent">#B58542</color>
-    <color name="widget_surface">#FBF9F4</color>
-    <color name="widget_surface_alt">#F6F2EA</color>
-    <color name="widget_border">#D8D0C2</color>
-    <color name="widget_border_soft">#E4DDD1</color>
-    <color name="widget_text_primary">#10341A</color>
-    <color name="widget_text_secondary">#617062</color>
-    <color name="widget_text_muted">#6B776D</color>
-    <color name="widget_text_on_accent">#FFF9F1</color>
-    <color name="widget_metric_subtle">#D2E0D5</color>
-    <color name="widget_accent_start">#023616</color>
-    <color name="widget_accent_end">#0E4D24</color>
-    <color name="widget_progress">#3F7B5D</color>
-    <color name="widget_progress_track">#E3DDD1</color>
-    <color name="widget_chart_track">#E7E0D5</color>
-    <color name="widget_promo_surface">#F6F2EA</color>
-    <color name="widget_promo_border">#0E4D24</color>
-    <color name="widget_promo_text">#10341A</color>
+    <!-- Pitaka brand: teal (owner decision 2026-12-22). Mirrors the light tokens in src/Redesign.css. -->
+    <color name="colorPrimary">#0B6673</color>
+    <color name="colorPrimaryDark">#063F48</color>
+    <color name="colorAccent">#B56A16</color>
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_surface_alt">#F2F5F7</color>
+    <color name="widget_border">#D4D9DD</color>
+    <color name="widget_border_soft">#E5E8EA</color>
+    <color name="widget_text_primary">#102A43</color>
+    <color name="widget_text_secondary">#526579</color>
+    <!-- One step darker than the app text-muted token so 11sp text keeps WCAG AA (4.59:1) on widget_surface_alt. -->
+    <color name="widget_text_muted">#5F7183</color>
+    <color name="widget_text_on_accent">#FFFFFF</color>
+    <color name="widget_metric_subtle">#D8EEF0</color>
+    <!-- Accent text on widget surfaces (also used by layouts as a text colour). -->
+    <color name="widget_accent_start">#075B67</color>
+    <color name="widget_accent_end">#0B7380</color>
+    <!-- Metric pill / hero gradient behind widget_text_on_accent and widget_metric_subtle. -->
+    <color name="widget_metric_start">#075B67</color>
+    <color name="widget_metric_end">#0B7380</color>
+    <color name="widget_progress">#0B6673</color>
+    <color name="widget_progress_track">#DCE4EA</color>
+    <color name="widget_chart_track">#DCE4EA</color>
+    <color name="widget_promo_surface">#F2F5F7</color>
+    <color name="widget_promo_border">#0B6673</color>
+    <color name="widget_promo_text">#102A43</color>
 </resources>

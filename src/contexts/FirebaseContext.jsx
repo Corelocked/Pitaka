@@ -4,9 +4,52 @@ import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndP
 import { auth } from '../firebase'
 import { getAuthErrorMessage } from '../utils/authErrors'
 import { userProfileService } from '../services/firebaseService'
+import { reportAppError } from '../utils/errorReporting'
 
 const FirebaseContext = createContext()
 const NativeGoogleAuth = registerPlugin('NativeGoogleAuth')
+const AUTH_TIMEOUT_MS = 10000
+const SUMMARY_CACHE_PREFIX = 'pitaka.summaryCache:'
+const SUMMARY_CACHE_MAX_AGE_MONTHS = 2
+
+function getStorage() {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage
+  } catch {
+    return null
+  }
+}
+
+// Summary cache keys look like `pitaka.summaryCache:<uid>:<timePeriod>:<year>:<monthIndex>` (useBudget).
+function clearSummaryCache(uid) {
+  const storage = getStorage()
+  if (!storage) return
+  const prefix = uid ? `${SUMMARY_CACHE_PREFIX}${uid}:` : SUMMARY_CACHE_PREFIX
+  try {
+    for (const key of Object.keys(storage)) {
+      if (key.startsWith(prefix)) storage.removeItem(key)
+    }
+  } catch {
+    // Storage can be unavailable (private mode, quota); the cache is only a speed-up.
+  }
+}
+
+function pruneSummaryCache(uid, now = new Date()) {
+  const storage = getStorage()
+  if (!storage || !uid) return
+  const prefix = `${SUMMARY_CACHE_PREFIX}${uid}:`
+  const currentMonth = now.getFullYear() * 12 + now.getMonth()
+  try {
+    for (const key of Object.keys(storage)) {
+      if (!key.startsWith(prefix)) continue
+      const [, year, month] = key.slice(prefix.length).split(':')
+      const keyMonth = Number.parseInt(year, 10) * 12 + Number.parseInt(month, 10)
+      if (!Number.isFinite(keyMonth) || currentMonth - keyMonth > SUMMARY_CACHE_MAX_AGE_MONTHS) storage.removeItem(key)
+    }
+  } catch {
+    // Ignore storage failures.
+  }
+}
 
 export function FirebaseProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -15,22 +58,34 @@ export function FirebaseProvider({ children }) {
   const [authResolved, setAuthResolved] = useState(false)
   const [error, setError] = useState(null)
   const [accountDeleting, setAccountDeleting] = useState(false)
+  const [connectionSlow, setConnectionSlow] = useState(false)
 
   // Firebase authentication
   useEffect(() => {
-    // Add a timeout to force loading to false after 10 seconds
-    const authTimeout = setTimeout(() => {
-      setLoading(false)
-      setAuthResolved(true)
-      setError('Authentication required. Please sign in to add income and expenses.')
-      setUser(null) // Clear user to force re-authentication
-    }, 10000)
-
-    // Listen for authentication state changes
     let unsubscribeProfile = null
     let generation = 0
+    let authTimeout = null
 
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+    // A slow network must never look like a lost session: stop the spinner and, if Firebase already
+    // restored a user, flag the slow connection instead of signing them out. Firestore keeps serving
+    // cached data and the profile fills in whenever it arrives.
+    const armAuthTimeout = () => {
+      clearTimeout(authTimeout)
+      authTimeout = setTimeout(() => {
+        authTimeout = null
+        setLoading(false)
+        setAuthResolved(true)
+        if (auth.currentUser) setConnectionSlow(true)
+      }, AUTH_TIMEOUT_MS)
+    }
+    const clearAuthTimeout = () => {
+      clearTimeout(authTimeout)
+      authTimeout = null
+    }
+
+    armAuthTimeout()
+
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
       const currentGeneration = ++generation
       unsubscribeProfile?.()
       unsubscribeProfile = null
@@ -40,26 +95,28 @@ export function FirebaseProvider({ children }) {
       if (user) {
         setUser(user)
         setError(null)
+        pruneSummaryCache(user.uid)
+        // A sign-in after the startup timer already fired gets its own slow-connection timer.
+        if (!authTimeout) armAuthTimeout()
 
-        try {
-          await userProfileService.ensureUserProfile(user)
+        // Subscribe first: the snapshot is served from the offline cache, so returning users get in
+        // without waiting on the network. A missing doc (fresh signup) arrives as null; the plan
+        // stays basic until ensureUserProfile creates it and the snapshot fires again.
+        unsubscribeProfile = userProfileService.subscribeToUserProfile(user.uid, (profile) => {
           if (currentGeneration !== generation) return
-          unsubscribeProfile = userProfileService.subscribeToUserProfile(user.uid, (profile) => {
-            clearTimeout(authTimeout)
-            setUserProfile(profile)
-            setLoading(false)
-          })
-        } catch (err) {
-          if (currentGeneration !== generation) return
-          clearTimeout(authTimeout)
-          console.error('Failed to initialize user profile:', err)
-          setUserProfile(null)
-          setError('Your profile could not load. Please check your connection and sign in again.')
+          clearAuthTimeout()
+          setConnectionSlow(false)
+          setUserProfile(profile)
           setLoading(false)
-        }
+        })
+
+        userProfileService.ensureUserProfile(user).catch((err) => {
+          if (currentGeneration !== generation) return
+          reportAppError('auth.ensureUserProfile', err)
+        })
       } else {
-        // User is not authenticated, stay in loading state until they authenticate
-        clearTimeout(authTimeout)
+        clearAuthTimeout()
+        setConnectionSlow(false)
         setUser(null)
         setUserProfile(null)
         setLoading(false)
@@ -68,7 +125,7 @@ export function FirebaseProvider({ children }) {
 
     return () => {
       generation++
-      clearTimeout(authTimeout)
+      clearAuthTimeout()
       unsubscribeProfile?.()
       unsubscribe()
     }
@@ -105,7 +162,11 @@ export function FirebaseProvider({ children }) {
   const logout = useCallback(async () => {
     try {
       setError(null)
+      // Cached balances are personal: drop them for every account on this device. Cleared again
+      // after signOut in case a summary was written while the sign-out was in flight.
+      clearSummaryCache()
       await signOut(auth)
+      clearSummaryCache()
       if (Capacitor.getPlatform() === 'android') {
         await NativeGoogleAuth.signOut().catch(() => {})
       }
@@ -158,9 +219,7 @@ export function FirebaseProvider({ children }) {
       const response = await fetch(`${base.replace(/\/$/, '')}/account/delete`, { method: 'POST', headers: { Authorization: `Bearer ${await user.getIdToken(true)}` } })
       const result = await response.json().catch(() => ({}))
       if (!response.ok || !result.ok) throw new Error(result.error || 'Account deletion is temporarily unavailable. Please try again later.')
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith(`pitaka.summaryCache:${user.uid}:`)) localStorage.removeItem(key)
-      }
+      clearSummaryCache(user.uid)
       for (const key of ['pitaka.themePreferences', 'pitaka.dashboardLayouts']) {
         try { const preferences = JSON.parse(localStorage.getItem(key) || '{}'); delete preferences[user.uid]; localStorage.setItem(key, JSON.stringify(preferences)) } catch { localStorage.removeItem(key) }
       }
@@ -186,9 +245,10 @@ export function FirebaseProvider({ children }) {
     resetPassword,
     deleteAccount,
     accountDeleting,
+    connectionSlow,
     isAuthenticated: !!user,
     isPro
-  }), [user, userProfile, loading, authResolved, error, login, signup, logout, googleSignIn, resetPassword, deleteAccount, accountDeleting, isPro])
+  }), [user, userProfile, loading, authResolved, error, login, signup, logout, googleSignIn, resetPassword, deleteAccount, accountDeleting, connectionSlow, isPro])
 
   return (
     <FirebaseContext.Provider value={value}>

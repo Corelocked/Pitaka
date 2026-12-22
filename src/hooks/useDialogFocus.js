@@ -1,13 +1,16 @@
 import { useEffect } from 'react'
 
-export function useDialogFocus(ref, open, onClose) {
+// initialFocusRef (optional) receives focus on open instead of the dialog container.
+export function useDialogFocus(ref, open, onClose, initialFocusRef) {
   useEffect(() => {
     if (!open) return
     const previous = document.activeElement
     const dialog = ref.current
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    dialog?.focus()
+    const initialTarget = initialFocusRef?.current
+    if (initialTarget && dialog?.contains(initialTarget)) initialTarget.focus()
+    else dialog?.focus()
     const viewport = window.visualViewport
     let resizeFrame
     const updateViewport = () => {
@@ -16,20 +19,31 @@ export function useDialogFocus(ref, open, onClose) {
       dialog?.style.setProperty('--dialog-viewport-height', `${height}px`)
       dialog?.style.setProperty('--dialog-viewport-bottom', `${bottom}px`)
     }
+    let settleTimer
+    // Centers the focused field in the sheet. `onlyIfHidden` leaves a visible field where it is.
+    const revealFocusedField = (onlyIfHidden) => {
+      // visualViewport can report its new size after window 'resize', so re-read it first.
+      updateViewport()
+      const active = document.activeElement
+      if (!dialog?.contains(active) || !active.matches('input, select, textarea')) return
+      const field = active.getBoundingClientRect()
+      const bounds = dialog.getBoundingClientRect()
+      // A sticky save bar covers the bottom of the sheet.
+      const footer = [...dialog.querySelectorAll('.form-buttons')].find((node) => getComputedStyle(node).position === 'sticky')
+      const visibleBottom = footer ? Math.min(bounds.bottom, footer.getBoundingClientRect().top) : bounds.bottom
+      if (onlyIfHidden && field.top >= bounds.top && field.bottom <= visibleBottom) return
+      dialog.scrollTop += field.top - bounds.top - (bounds.height - field.height) / 2
+    }
     const onResize = () => {
       updateViewport()
       cancelAnimationFrame(resizeFrame)
+      clearTimeout(settleTimer)
       // Viewport-driven layout settles before the focused field is repositioned.
       resizeFrame = requestAnimationFrame(() => {
-        resizeFrame = requestAnimationFrame(() => {
-          const active = document.activeElement
-          if (dialog?.contains(active) && active.matches('input, select, textarea')) {
-            const field = active.getBoundingClientRect()
-            const bounds = dialog.getBoundingClientRect()
-            dialog.scrollTop += field.top - bounds.top - (bounds.height - field.height) / 2
-          }
-        })
+        resizeFrame = requestAnimationFrame(() => revealFocusedField(false))
       })
+      // A late viewport update can resize the sheet after that; check once more.
+      settleTimer = setTimeout(() => revealFocusedField(true), 250)
     }
     updateViewport()
     window.addEventListener('resize', onResize)
@@ -37,7 +51,7 @@ export function useDialogFocus(ref, open, onClose) {
     viewport?.addEventListener('scroll', updateViewport)
     const onKeyDown = (event) => {
       // Only the topmost dialog handles the keyboard (confirmations can cover a sheet).
-      const dialogs = [...document.querySelectorAll('[role="dialog"]')].filter(
+      const dialogs = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].filter(
         (node) => node.getClientRects().length && !node.inert
       )
       if (dialogs.at(-1) !== dialog) return
@@ -79,9 +93,10 @@ export function useDialogFocus(ref, open, onClose) {
       viewport?.removeEventListener('resize', onResize)
       viewport?.removeEventListener('scroll', updateViewport)
       cancelAnimationFrame(resizeFrame)
+      clearTimeout(settleTimer)
       dialog?.style.removeProperty('--dialog-viewport-height')
       dialog?.style.removeProperty('--dialog-viewport-bottom')
       if (previous?.isConnected) previous.focus()
     }
-  }, [ref, open, onClose])
+  }, [ref, open, onClose, initialFocusRef])
 }

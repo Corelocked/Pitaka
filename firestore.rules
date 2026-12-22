@@ -62,7 +62,29 @@ service cloud.firestore {
         && nullableCreditNumber('creditAlertPercent')
         && nullableCreditNumber('creditApr')
         && nullableCreditNumber('creditMinimumPayment')
+        && optionalNumber('lastReconciledBalance')
+        && optionalString('lastReconciledAt')
         && optionalString('currency');
+    }
+
+    // Transfers: plain (from + to wallet), savings contribution (toSavingsId), savings
+    // withdrawal (fromSavingsId) and one-sided balance adjustments (transferKind 'adjustment').
+    function validTransferDoc() {
+      return validMoneyDoc() && optionalString('transferKind');
+    }
+
+    function optionalBool(field) {
+      return !request.resource.data.keys().hasAny([field])
+        || request.resource.data[field] is bool;
+    }
+
+    function optionalMap(field) {
+      return !request.resource.data.keys().hasAny([field])
+        || request.resource.data[field] is map;
+    }
+
+    function validUserSettingsDoc() {
+      return optionalBool('repeatBudgets') && optionalMap('budgetAutoCopiedMonths');
     }
 
     match /incomes/{incomeId} {
@@ -115,8 +137,8 @@ service cloud.firestore {
     // Transfers collection — track wallet-to-wallet moves per user
     match /transfers/{transferId} {
       allow get, list: if ownsExisting();
-      allow create: if ownsIncoming() && validMoneyDoc();
-      allow update: if ownsBoth() && validMoneyDoc();
+      allow create: if ownsIncoming() && validTransferDoc();
+      allow update: if ownsBoth() && validTransferDoc();
       allow delete: if ownsExisting();
     }
 
@@ -154,6 +176,18 @@ service cloud.firestore {
       allow get, list: if ownsExisting();
       allow create: if ownsIncoming();
       allow update: if ownsBoth();
+      allow delete: if ownsExisting();
+    }
+
+    // Synced settings (repeat budgets, auto-copied months, starter-category marker).
+    // One doc per user, id == uid; readable before it exists so the client can listen to it.
+    match /userSettings/{settingsUserId} {
+      allow get: if signedIn()
+        && settingsUserId == request.auth.uid
+        && (resource == null || resource.data.userId == request.auth.uid);
+      allow list: if ownsExisting();
+      allow create: if ownsIncoming() && settingsUserId == request.auth.uid && validUserSettingsDoc();
+      allow update: if ownsBoth() && settingsUserId == request.auth.uid && validUserSettingsDoc();
       allow delete: if ownsExisting();
     }
 

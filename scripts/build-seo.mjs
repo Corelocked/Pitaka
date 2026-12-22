@@ -1,4 +1,5 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { createServer } from 'vite'
 
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -62,6 +63,18 @@ ${schema ? `<script id="pitaka-page-schema" type="application/ld+json">${JSON.st
     await writeFile(`public/${name}`, contents)
     await writeFile(`dist/${name}`, contents)
   }
+  // Version the service worker: precache every emitted chunk, stylesheet and font, and name the
+  // caches after a hash of that list plus the HTML shells so each deploy prunes the previous caches.
+  const precache = (await readdir('dist/assets')).filter(file => /\.(?:js|css|woff2)$/.test(file)).sort().map(file => `/assets/${file}`)
+  const buildHash = createHash('sha256').update(JSON.stringify(precache))
+  for (const file of ['dist/index.html', 'dist/app-shell.html']) buildHash.update(await readFile(file))
+  const buildId = buildHash.digest('hex').slice(0, 12)
+  const worker = await readFile('dist/sw.js', 'utf8')
+  for (const placeholder of ["'__BUILD_ID__'", "'__PRECACHE__'"]) {
+    if (worker.split(placeholder).length !== 2) throw new Error(`dist/sw.js must contain ${placeholder} exactly once`)
+  }
+  await writeFile('dist/sw.js', worker.replace("'__BUILD_ID__'", () => `'${buildId}'`).replace("'__PRECACHE__'", () => JSON.stringify(precache)))
+  console.log(`Service worker ${buildId} precaches ${precache.length} assets.`)
   // Keep native builds as app shells; web hosting alone serves the prerendered pages.
   console.log(`Prerendered ${pages.length} public pages; private routes use a noindex app shell (${PRIVATE_PATHS.length} routes).`)
 } finally {

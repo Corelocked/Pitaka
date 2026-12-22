@@ -11,6 +11,7 @@ export default function SavingsScreen({
   confirm,
   onNewGoal,
   onFundGoal,
+  onWithdrawGoal,
   onEditGoal,
   onDeleteGoal,
   onNotice
@@ -93,10 +94,20 @@ export default function SavingsScreen({
                     >
                       Add funds
                     </button>
+                    {onWithdrawGoal && goal.currentAmount > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        aria-label={`Withdraw from ${goal.goal}`}
+                        onClick={() => onWithdrawGoal(goal.id)}
+                      >
+                        Withdraw
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      onClick={() => onEditGoal(goal)}
+                      onClick={() => onEditGoal(savings.find((entry) => entry.id === goal.id) || goal)}
                     >
                       Edit goal
                     </button>
@@ -106,7 +117,7 @@ export default function SavingsScreen({
                       onClick={async () => {
                         const ok = await confirm({
                           title: 'Delete savings goal',
-                          description: `Delete "${goal.goal}"? This action cannot be undone.`,
+                          description: `Delete "${goal.goal}"? Money moved into this goal from your accounts goes back to those accounts, and withdrawals from it are removed too. This action cannot be undone.`,
                           confirmText: 'Delete',
                           cancelText: 'Cancel'
                         })

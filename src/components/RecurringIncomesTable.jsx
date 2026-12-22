@@ -3,15 +3,13 @@ import DataTable from './DataTable'
 import { useConfirm } from '../contexts/useConfirm'
 import { IncomeIcon } from './Icons'
 import { DEFAULT_CURRENCY, formatCurrency, getWalletCurrency } from '../utils/currency'
+import { getIntervalLabel, getMonthlyEquivalent } from '../utils/recurring'
 
-function formatInterval(recurringIncome) {
-  if (recurringIncome.intervalType === 'custom') {
-    return `Every ${recurringIncome.customIntervalDays} days`
-  }
-
-  return recurringIncome.intervalType
-    ? `${recurringIncome.intervalType[0].toUpperCase()}${recurringIncome.intervalType.slice(1)}`
-    : 'Monthly'
+// 'Twice a month · ₱20,000.00/mo'; monthly schedules show just the label.
+function formatInterval(row, currency) {
+  const label = getIntervalLabel(row)
+  if (!row.intervalType || row.intervalType === 'monthly') return label
+  return `${label} · ${formatCurrency(getMonthlyEquivalent(row.amount, row), currency)}/mo`
 }
 
 function formatAuditStatus(row) {
@@ -64,7 +62,7 @@ export default function RecurringIncomesTable({
     },
     { key: 'walletId', header: 'Account', className: 'col-wallet', width: '150px', render: (row) => walletNameById(row.walletId), sortable: true, sortValue: (row) => walletNameById(row.walletId) },
     { key: 'amount', header: 'Amount', className: 'amount', width: '120px', render: (row) => formatCurrency(row.amount || 0, currencyFor(row)), sortable: true, sortValue: (row) => Number(row.amount || 0), mobileSummary: true },
-    { key: 'interval', header: 'Interval', className: 'col-interval', width: '130px', render: (row) => formatInterval(row), sortable: true, sortValue: (row) => formatInterval(row) },
+    { key: 'interval', header: 'Interval', className: 'col-interval', width: '170px', render: (row) => formatInterval(row, currencyFor(row)), sortable: true, sortValue: (row) => getMonthlyEquivalent(row.amount, row) },
     { key: 'nextDueDate', header: 'Next Run', className: 'col-date', width: '130px', render: (row) => row.nextDueDate || row.startDate || 'Pending', sortable: true },
     ...(recurringIncomes.some((row) => row.lastPostedAt || row.lastPostedDate || row.lastSkippedAt || row.lastSkippedDate) ? [{
       key: 'lastActivity',

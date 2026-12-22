@@ -2,20 +2,9 @@ import { lazy, useMemo } from 'react'
 import PageSummary from '../components/PageSummary'
 import { ExpenseIcon } from '../components/Icons'
 import { formatCurrencySummary, getWalletCurrency, summarizeByCurrency } from '../utils/currency'
+import { getMonthlyEquivalent } from '../utils/recurring'
 
 const SubscriptionsTable = lazy(() => import('../components/SubscriptionsTable'))
-
-function toMonthlyAmount(sub) {
-  const amount = Number(sub.amount || 0)
-  if (!Number.isFinite(amount) || amount <= 0) return 0
-  if (sub.intervalType === 'weekly') return (amount * 52) / 12
-  if (sub.intervalType === 'yearly') return amount / 12
-  if (sub.intervalType === 'custom') {
-    const days = Math.max(Number(sub.customIntervalDays || 30), 1)
-    return (amount * 30) / days
-  }
-  return amount
-}
 
 export default function SubscriptionsScreen({
   isPro,
@@ -34,7 +23,7 @@ export default function SubscriptionsScreen({
     return formatCurrencySummary(
       summarizeByCurrency(
         activeSubs,
-        (sub) => toMonthlyAmount(sub),
+        (sub) => getMonthlyEquivalent(sub.amount, sub),
         (sub) => sub.currency || getWalletCurrency(walletMap.get(sub.walletId))
       )
     )
@@ -78,7 +67,7 @@ export default function SubscriptionsScreen({
         title="Bills & subscriptions"
         description="Track recurring charges, monitor what is due next, and let each bill deduct automatically on schedule."
         stats={[
-          { label: 'Active Plans', value: subscriptions.length },
+          { label: 'Active Plans', value: subscriptions.filter((sub) => sub.isActive !== false).length },
           { label: 'Est. monthly', value: monthlyEstimate }
         ]}
       />
@@ -99,8 +88,12 @@ export default function SubscriptionsScreen({
           onEditSubscription={onOpenSubscriptionSheet}
           onDeleteSubscription={onDeleteSubscription}
           onPostSubscription={async (sub) => {
-            await onPostSubscriptionBill(sub)
-            onNotice?.(`Posted "${sub.name}" to expenses`)
+            try {
+              await onPostSubscriptionBill(sub.id)
+              onNotice?.(`Posted "${sub.name}" to expenses`)
+            } catch (err) {
+              onNotice?.(err?.message || `Could not post "${sub.name}"`)
+            }
           }}
           selectable
           onBulkDelete={onBulkDelete}

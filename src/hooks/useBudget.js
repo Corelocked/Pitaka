@@ -11,12 +11,25 @@ import {
   transferService,
   investmentService,
   subscriptionService,
-  netWorthSnapshotService
+  netWorthSnapshotService,
+  userSettingsService
 } from '../services/firebaseService'
 import { summarizeByCurrency } from '../utils/currency'
-import { computeWalletBalance, computeWalletBalances, isVisibleManagedExpense, moneyNumber } from '../utils/budgetMath'
+import { computeWalletBalance, computeWalletBalances, fromCents, getBalanceAdjustment, getBudgetAutoCopyAction, goalCanCover, isVisibleManagedExpense, moneyNumber, toCents } from '../utils/budgetMath'
 import { getBudgetSpending } from '../utils/budgetSpending'
 import { getPreviousMonthKey, parseLocalDate } from '../utils/date'
+import { getDueOccurrences, getFirstOccurrence, getManualPostDueDate, getNextOccurrenceAfter, getRescheduledNextDueDate } from '../utils/recurring'
+import { TRANSFER_KINDS, getTransferType } from '../utils/transactions'
+import { reportAppError } from '../utils/errorReporting'
+
+// User actions report and rethrow their failures so the caller can show them inline or
+// as a toast. The global error banner is reserved for load and sync failures.
+function runAction(scope, fn) {
+  return Promise.resolve().then(fn).catch((err) => {
+    reportAppError(scope, err)
+    throw err
+  })
+}
 
 function formatLocalDateKey(date) {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return null
@@ -34,7 +47,23 @@ function getMonthKey(year, month) {
   return `${year}-${String(month + 1).padStart(2, '0')}`
 }
 
-function resolveExpenseCategoryName(expense, categoryMap) {
+// Starter set seeded once for a brand-new account (no categories, expenses or income).
+export const STARTER_CATEGORIES = [
+  { key: 'food', name: 'Food', description: 'Meals, snacks and eating out' },
+  { key: 'groceries', name: 'Groceries', description: 'Palengke, supermarket and household supplies' },
+  { key: 'transport', name: 'Transport', description: 'Jeep, bus, Grab, fuel and parking' },
+  { key: 'bills-utilities', name: 'Bills & Utilities', description: 'Electricity, water and internet' },
+  { key: 'load-mobile', name: 'Load/Mobile', description: 'Prepaid load and mobile plans' },
+  { key: 'rent', name: 'Rent', description: 'Rent, dues and housing' },
+  { key: 'health', name: 'Health', description: 'Medicine, checkups and insurance' },
+  { key: 'shopping', name: 'Shopping', description: 'Clothes, gadgets and personal items' },
+  { key: 'subscriptions', name: 'Subscriptions', description: 'Streaming, apps and memberships' },
+  { key: 'family-padala', name: 'Family/Padala', description: 'Support and remittances for family' }
+]
+
+const SUBSCRIPTION_CATEGORY_NAMES = new Set(['subscription', 'subscriptions'])
+
+function resolveExpenseCategoryName(expense, categoryMap, subscriptionCategoryName = 'Subscription') {
   if (expense?.categoryId) {
     const categoryName = categoryMap.get(expense.categoryId)
     if (categoryName) return categoryName
@@ -42,9 +71,34 @@ function resolveExpenseCategoryName(expense, categoryMap) {
 
   if (expense?.category) return expense.category
 
-  if (expense?.subscriptionId) return 'Subscription'
+  if (expense?.subscriptionId) return subscriptionCategoryName
 
   return ''
+}
+
+// Budgets to copy from one month into another: only categories that still exist, have a
+// positive amount and are not budgeted in the target month yet.
+function buildBudgetCopies(prevBudgets, { categories, existingCategoryIds = new Set(), getCarryover }) {
+  const validCategoryMap = new Map(categories.map((category) => [category.id, category]))
+  const copies = []
+  let skipped = 0
+  for (const prev of prevBudgets) {
+    const category = validCategoryMap.get(prev.categoryId)
+    const amount = moneyNumber(prev.amount)
+    if (!category || existingCategoryIds.has(prev.categoryId) || !(amount > 0)) {
+      skipped++
+      continue
+    }
+    const currency = prev.currency || 'PHP'
+    copies.push({
+      categoryId: category.id,
+      categoryName: category.name,
+      amount,
+      carryover: getCarryover ? getCarryover(prev, category, amount, currency) : 0,
+      currency
+    })
+  }
+  return { copies, skipped }
 }
 
 export function useBudget(options = {}) {
@@ -85,6 +139,8 @@ export function useBudget(options = {}) {
   const [timePeriod, setTimePeriod] = useState('monthly')
   const [loading, setLoading] = useState(true)
   const [dataReady, setDataReady] = useState(false)
+  // True only while every required listener has server-confirmed (not cache-only) data
+  const [serverDataReady, setServerDataReady] = useState(false)
   const [error, setError] = useState(null)
   const [transfers, setTransfers] = useState([])
   const [investments, setInvestments] = useState([])
@@ -94,10 +150,45 @@ export function useBudget(options = {}) {
     lastSyncedAt: null
   })
   const [cachedSummary, setCachedSummary] = useState(null)
+  // Month key whose budgets listener has emitted at least once (budgets may still be stale before that).
+  const [budgetsLoadedFor, setBudgetsLoadedFor] = useState(null)
+  const [previousMonthBudgets, setPreviousMonthBudgets] = useState({ monthKey: null, count: 0 })
+  // `${uid}:${monthKey}` whose budgets listener has emitted server-confirmed (not cache-only) data.
+  const [budgetsSyncedFor, setBudgetsSyncedFor] = useState(null)
+  // Synced settings doc (userSettings/{uid}); fromServer once the server confirmed it.
+  const [settingsState, setSettingsState] = useState({ uid: null, data: null, loaded: false, fromServer: false })
+  const [budgetAutoCopy, setBudgetAutoCopy] = useState(null)
+  const autoCopyAttemptsRef = useRef(new Set())
+  const starterSeedAttemptedRef = useRef(new Set())
+  const previousMonthBudgetCountsRef = useRef(new Map())
+  // Listener failures are re-evaluated on every snapshot; remember which set of failed
+  // listeners the user dismissed so the banner only returns for a new failure.
+  const failedListenersRef = useRef('')
+  const dismissedFailuresRef = useRef('')
   const processingSubscriptionsRef = useRef(new Set())
   const processingRecurringIncomesRef = useRef(new Set())
 
   const selectedMonthKey = useMemo(() => getMonthKey(selectedYear, selectedMonth), [selectedYear, selectedMonth])
+
+  const categoryNameById = useMemo(() => (
+    new Map(categories.map((entry) => [entry.id, entry.name]))
+  ), [categories])
+
+  // Bills count toward the user's "Subscription" category, or the starter "Subscriptions" one.
+  const subscriptionCategoryName = useMemo(() => {
+    const existing = categories.find((entry) => String(entry.name || '').trim().toLowerCase() === 'subscription')
+      || categories.find((entry) => SUBSCRIPTION_CATEGORY_NAMES.has(String(entry.name || '').trim().toLowerCase()))
+    return existing?.name || 'Subscription'
+  }, [categories])
+
+  const visibleExpenses = useMemo(() => (
+    expenses
+      .filter((expense) => isVisibleManagedExpense(expense))
+      .map((expense) => ({
+        ...expense,
+        category: resolveExpenseCategoryName(expense, categoryNameById, subscriptionCategoryName)
+      }))
+  ), [expenses, categoryNameById, subscriptionCategoryName])
 
   const normalizeCategoryName = useCallback((value) => (
     String(value || '').trim().toLowerCase()
@@ -107,23 +198,6 @@ export function useBudget(options = {}) {
     if (!dateValue) return null
     const date = new Date(`${dateValue}T00:00:00`)
     return formatLocalDateKey(date)
-  }, [])
-
-  const addDays = useCallback((dateValue, days) => {
-    const nextDate = new Date(`${dateValue}T00:00:00`)
-    nextDate.setDate(nextDate.getDate() + days)
-    return formatLocalDateKey(nextDate)
-  }, [])
-
-  const addMonths = useCallback((dateValue, months) => {
-    const baseDate = new Date(`${dateValue}T00:00:00`)
-    const day = baseDate.getDate()
-    const target = new Date(baseDate)
-    target.setDate(1)
-    target.setMonth(target.getMonth() + months)
-    const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
-    target.setDate(Math.min(day, lastDay))
-    return formatLocalDateKey(target)
   }, [])
 
   const getCategoryIdByName = useCallback((categoryName) => {
@@ -217,6 +291,7 @@ export function useBudget(options = {}) {
     }
 
     let isMounted = true
+    const syncedKey = `${user.uid}:${selectedMonthKey}`
     const unsubscribeBudgets = budgetService.subscribeToBudgets(
       user.uid,
       selectedMonthKey,
@@ -224,11 +299,14 @@ export function useBudget(options = {}) {
         if (isMounted) {
           const sorted = [...(items || [])].sort((a, b) => String(a.categoryName || '').localeCompare(String(b.categoryName || '')))
           setBudgets(sorted)
+          setBudgetsLoadedFor(selectedMonthKey)
         }
       },
       (metadata) => {
         if (isMounted && metadata?.error) {
           setError('Some budgets could not load. Check your connection and try again.')
+        } else if (isMounted && metadata && !metadata.fromCache) {
+          setBudgetsSyncedFor(syncedKey)
         }
       }
     )
@@ -239,6 +317,41 @@ export function useBudget(options = {}) {
     }
   }, [user, authLoading, authResolved, firestoreReady, deletionPending, selectedMonthKey])
 
+  // Synced settings: repeat budgets, auto-copied months and the starter-category marker.
+  // Not part of the required listeners, so a settings failure never blocks the app.
+  useEffect(() => {
+    if (!authResolved || authLoading || !user || !firestoreReady || deletionPending) {
+      return undefined
+    }
+
+    let isMounted = true
+    const uid = user.uid
+    setSettingsState({ uid, data: null, loaded: false, fromServer: false })
+    let latest = null
+    const unsubscribeSettings = userSettingsService.subscribeToSettings(
+      uid,
+      (data) => { latest = data },
+      (metadata) => {
+        if (!isMounted) return
+        if (metadata?.error) {
+          setSettingsState({ uid, data: null, loaded: false, fromServer: false, error: true })
+          return
+        }
+        setSettingsState((current) => ({
+          uid,
+          data: latest,
+          loaded: true,
+          fromServer: (current.uid === uid && current.fromServer) || !metadata.fromCache
+        }))
+      }
+    )
+
+    return () => {
+      isMounted = false
+      unsubscribeSettings()
+    }
+  }, [user, authLoading, authResolved, firestoreReady, deletionPending])
+
   useEffect(() => {
     if (!authResolved || authLoading) {
       setLoading(true)
@@ -247,6 +360,8 @@ export function useBudget(options = {}) {
 
     if (!user || !firestoreReady || deletionPending) {
       setLoading(false)
+      setDataReady(false)
+      setServerDataReady(false)
       return undefined
     }
 
@@ -254,7 +369,10 @@ export function useBudget(options = {}) {
 
     setLoading(true)
     setDataReady(false)
+    setServerDataReady(false)
     setError(null)
+    failedListenersRef.current = ''
+    dismissedFailuresRef.current = ''
 
     const required = ['incomes', 'expenses', 'savings', 'categories', 'wallets', 'transfers', 'netWorthSnapshots']
     if (isPro && enableInvestments) required.push('investments')
@@ -268,8 +386,16 @@ export function useBudget(options = {}) {
 
       const values = Object.values(metadataState)
       const failed = values.find((entry) => entry?.error)
-      if (failed) { setError('Some records could not load. Check your connection and try again.'); setLoading(false); setDataReady(false) }
+      const failedKeys = Object.keys(metadataState).filter((name) => metadataState[name]?.error).sort().join(',')
+      failedListenersRef.current = failedKeys
+      if (!failedKeys) dismissedFailuresRef.current = ''
+      if (failed) {
+        if (failedKeys !== dismissedFailuresRef.current) setError('Some records could not load. Check your connection and try again.')
+        setLoading(false)
+        setDataReady(false)
+      }
       else if (required.every((name) => metadataState[name])) { setLoading(false); setDataReady(true) }
+      setServerDataReady(!failed && required.every((name) => metadataState[name] && !metadataState[name].fromCache))
       const hasPendingWrites = values.some((entry) => entry?.hasPendingWrites)
       const isFromCache = values.length > 0 && values.every((entry) => entry?.fromCache)
       setSyncState((current) => ({
@@ -401,6 +527,8 @@ export function useBudget(options = {}) {
       setTransfers([])
       setInvestments([])
       setNetWorthSnapshots([])
+      setSettingsState({ uid: null, data: null, loaded: false, fromServer: false })
+      setBudgetAutoCopy(null)
       setEditingIncome(null)
       setEditingRecurringIncome(null)
       setEditingExpense(null)
@@ -419,78 +547,100 @@ export function useBudget(options = {}) {
   const addIncome = useCallback(async (income) => {
     if (!user) throw new Error('Please sign in to add income')
 
-    try {
-      setError(null)
+    return runAction('budget.addIncome', async () => {
       return await incomeService.addIncome(income, user.uid)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [user])
 
   const addRecurringIncome = useCallback(async (recurringIncome) => {
     if (!user || !enableRecurringIncomes) return
 
-    try {
-      setError(null)
+    return runAction('budget.addRecurringIncome', async () => {
       return await recurringIncomeService.addRecurringIncome({
         ...recurringIncome,
         lastPostedDate: null,
-        nextDueDate: normalizeDateKey(recurringIncome.startDate),
+        nextDueDate: getFirstOccurrence(recurringIncome) || normalizeDateKey(recurringIncome.startDate),
         isActive: recurringIncome.isActive !== false
       }, user.uid)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [enableRecurringIncomes, normalizeDateKey, user])
 
   const addExpense = useCallback(async (expense) => {
     if (!user) throw new Error('Please sign in to add an expense')
 
-    try {
-      setError(null)
+    return runAction('budget.addExpense', async () => {
       return Array.isArray(expense)
         ? await expenseService.addExpenses(expense.map(compactExpensePayload), user.uid)
         : await expenseService.addExpense(compactExpensePayload(expense), user.uid)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [compactExpensePayload, user])
 
   const deleteIncome = useCallback(async (id) => {
-    try {
-      setError(null)
+    return runAction('budget.deleteIncome', async () => {
       await incomeService.deleteIncome(id)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [])
 
   const deleteRecurringIncome = useCallback(async (id) => {
     if (!enableRecurringIncomes) return
 
-    try {
-      setError(null)
+    return runAction('budget.deleteRecurringIncome', async () => {
       await recurringIncomeService.deleteRecurringIncome(id)
       setEditingRecurringIncome((current) => (current?.id === id ? null : current))
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [enableRecurringIncomes])
 
   const deleteExpense = useCallback(async (id) => {
-    try {
-      setError(null)
+    return runAction('budget.deleteExpense', async () => {
       await expenseService.deleteExpense(id)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [])
+
+  // Undo delete: re-create the stored record under its original id.
+  const restoreIncome = useCallback((record) => (
+    runAction('budget.restoreIncome', () => incomeService.restoreIncome(record))
+  ), [])
+
+  const restoreExpense = useCallback((record) => (
+    runAction('budget.restoreExpense', () => {
+      // Visible expenses carry the resolved category name; linked categories store only the id.
+      const category = record?.categoryId && categoryNameById.has(record.categoryId) ? '' : (record?.category || '')
+      return expenseService.restoreExpense({ ...record, category })
+    })
+  ), [categoryNameById])
+
+  // Savings contributions/withdrawals re-apply their effect on the goal, so undo keeps the
+  // goal and the account consistent. Adjustments and plain transfers are restored as-is.
+  const restoreTransfer = useCallback((record) => (
+    runAction('budget.restoreTransfer', () => {
+      const type = getTransferType(record)
+      const savingsId = type === 'savingsWithdrawal' ? record?.fromSavingsId : type === 'savingsContribution' ? record?.toSavingsId : null
+      if (!savingsId) return transferService.restoreTransfer(record)
+
+      const goal = savings.find((entry) => entry.id === savingsId)
+      if (!goal) throw new Error('This savings goal no longer exists')
+      const amount = moneyNumber(record.amount)
+      if (type === 'savingsWithdrawal' && toCents(amount) > toCents(goal.currentAmount)) {
+        throw new Error('This goal no longer has enough saved to undo the withdrawal')
+      }
+      return transferService.restoreSavingsLinkedTransfer({
+        record,
+        savingsId,
+        savingsDelta: type === 'savingsWithdrawal' ? -amount : amount,
+        currentAmount: moneyNumber(goal.currentAmount)
+      })
+    })
+  ), [savings])
+
+  const clearError = useCallback(() => {
+    dismissedFailuresRef.current = failedListenersRef.current
+    setError(null)
+  }, [])
+
+  // Every month's budgets (the live listener only covers the selected month); used by JSON backup.
+  const getAllBudgets = useCallback(async (options) => (
+    user?.uid ? budgetService.getAllBudgets(user.uid, options) : []
+  ), [user?.uid])
 
   const editIncome = useCallback((income) => {
     setEditingIncome(income)
@@ -501,97 +651,76 @@ export function useBudget(options = {}) {
   }, [])
 
   const updateIncome = useCallback(async (updatedIncome) => {
-    try {
-      setError(null)
+    return runAction('budget.updateIncome', async () => {
       const { id, ...updates } = updatedIncome
       await incomeService.updateIncome(id, updates)
-      setEditingIncome(null)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+      setEditingIncome((current) => (current?.id === id ? null : current))
+    })
   }, [])
 
   const updateRecurringIncome = useCallback(async (updatedRecurringIncome) => {
     if (!enableRecurringIncomes) return
 
-    try {
-      setError(null)
+    return runAction('budget.updateRecurringIncome', async () => {
       const { id, ...updates } = updatedRecurringIncome
       const scheduleChanged = (
         editingRecurringIncome?.startDate !== updates.startDate ||
         editingRecurringIncome?.intervalType !== updates.intervalType ||
         Number(editingRecurringIncome?.customIntervalDays || 0) !== Number(updates.customIntervalDays || 0)
       )
+      const lastPostedDate = (recurringIncomes.find((entry) => entry.id === id) || editingRecurringIncome)?.lastPostedDate || null
 
       await recurringIncomeService.updateRecurringIncome(id, {
         ...updates,
         ...(scheduleChanged
           ? {
-              lastPostedDate: null,
-              nextDueDate: normalizeDateKey(updates.startDate)
+              lastPostedDate,
+              nextDueDate: getRescheduledNextDueDate({ ...updates, lastPostedDate }, formatLocalDateKey(new Date()))
             }
           : {})
       })
-      setEditingRecurringIncome(null)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
-  }, [editingRecurringIncome, normalizeDateKey, enableRecurringIncomes])
+      setEditingRecurringIncome((current) => (current?.id === id ? null : current))
+    })
+  }, [editingRecurringIncome, enableRecurringIncomes, recurringIncomes])
 
   const editExpense = useCallback((expense) => {
     setEditingExpense(expense)
   }, [])
 
   const updateExpense = useCallback(async (updatedExpense) => {
-    try {
-      setError(null)
+    return runAction('budget.updateExpense', async () => {
       const { id, ...updates } = updatedExpense
       await expenseService.updateExpense(id, compactExpensePayload(updates))
-      setEditingExpense(null)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+      setEditingExpense((current) => (current?.id === id ? null : current))
+    })
   }, [compactExpensePayload])
 
   const addSavings = useCallback(async (savingsGoal) => {
     if (!user) return
 
-    try {
-      setError(null)
+    return runAction('budget.addSavings', async () => {
       return await savingsService.addSavings(savingsGoal, user.uid)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [user])
 
   const deleteSavings = useCallback(async (id) => {
-    try {
-      setError(null)
-      await savingsService.deleteSavings(id)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
-  }, [])
+    return runAction('budget.deleteSavings', async () => {
+      if (!user?.uid) throw new Error('Please sign in to delete a savings goal')
+      // Linked wallet transfers are deleted with the goal so contributions return to their accounts
+      await savingsService.deleteSavings(id, user.uid)
+    })
+  }, [user?.uid])
 
   const editSavings = useCallback((savingsGoal) => {
     setEditingSavings(savingsGoal)
   }, [])
 
   const updateSavings = useCallback(async (updatedSavings) => {
-    try {
-      setError(null)
+    return runAction('budget.updateSavings', async () => {
       const { id, ...updates } = updatedSavings
       await savingsService.updateSavings(id, updates)
-      setEditingSavings(null)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+      setEditingSavings((current) => (current?.id === id ? null : current))
+    })
   }, [])
 
   const addToSavingsGoal = useCallback(async (savingsId, amount, options = {}) => {
@@ -609,14 +738,9 @@ export function useBudget(options = {}) {
     const goalCurrency = goal.currency || 'PHP'
 
     if (!sourceWalletId) {
-      try {
-        setError(null)
+      return runAction('budget.addToSavingsGoal', async () => {
         await savingsService.incrementSavings(savingsId, numericAmount)
-      } catch (err) {
-        setError(err.message)
-        throw err
-      }
-      return
+      })
     }
 
     const sourceWallet = wallets.find((wallet) => wallet.id === sourceWalletId)
@@ -631,8 +755,7 @@ export function useBudget(options = {}) {
       throw new Error('Not enough funds in the selected account')
     }
 
-    try {
-      setError(null)
+    return runAction('budget.addToSavingsGoal', async () => {
       await savingsService.fundSavingsFromWallet({
         savingsId,
         amount: numericAmount,
@@ -644,20 +767,105 @@ export function useBudget(options = {}) {
           currency: goalCurrency,
           date: fundingDate,
           notes,
-          transferKind: 'walletToSavings'
+          transferKind: TRANSFER_KINDS.SAVINGS_CONTRIBUTION
         }
       }, user.uid)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [savings, user, wallets, incomes, expenses, transfers])
+
+  // Moves money from a savings goal back into an account (transfer + goal decrement in one batch).
+  const withdrawFromSavings = useCallback(async ({ savingsId, walletId, amount, date, note } = {}) => {
+    if (!user) throw new Error('Please sign in to withdraw savings')
+
+    const goal = savings.find((entry) => entry.id === savingsId)
+    if (!goal) throw new Error('Savings goal not found')
+    const wallet = wallets.find((entry) => entry.id === walletId)
+    if (!wallet || String(walletId).startsWith('temp-')) throw new Error('Choose an account to receive the money')
+
+    const amountCents = Math.round(Number(amount) * 100)
+    if (!Number.isSafeInteger(amountCents) || amountCents <= 0) throw new Error('Please enter a valid amount')
+    if (amountCents > toCents(goal.currentAmount)) {
+      throw new Error('You can only withdraw up to the amount saved in this goal')
+    }
+
+    const goalCurrency = goal.currency || 'PHP'
+    if ((wallet.currency || 'PHP') !== goalCurrency) {
+      throw new Error('Account and savings goal currencies must match')
+    }
+
+    const dateKey = date ? normalizeDateKey(date) : formatLocalDateKey(new Date())
+    if (!dateKey) throw new Error('Please enter a valid date')
+    const numericAmount = fromCents(amountCents)
+
+    return runAction('budget.withdrawFromSavings', () => savingsService.withdrawToWallet({
+      savingsId,
+      amount: numericAmount,
+      currentAmount: moneyNumber(goal.currentAmount),
+      transfer: {
+        transferKind: TRANSFER_KINDS.SAVINGS_WITHDRAWAL,
+        fromSavingsId: savingsId,
+        toWalletId: walletId,
+        savingsGoalName: goal.goal || 'Savings Goal',
+        amount: numericAmount,
+        currency: goalCurrency,
+        date: dateKey,
+        notes: String(note || '').trim()
+      }
+    }, user.uid))
+  }, [normalizeDateKey, savings, user, wallets])
+
+  // "Update balance": records the gap between the computed and the real balance as a
+  // one-sided adjustment transfer (never income or expense) and stamps lastReconciledAt.
+  const reconcileWallet = useCallback(async (walletId, actualBalance, { date, note } = {}) => {
+    if (!user) throw new Error('Please sign in to update a balance')
+    // The difference is computed from every record, so partial data would record a wrong adjustment.
+    if (!dataReady) throw new Error('Your records are still loading. Try again in a moment.')
+
+    const wallet = wallets.find((entry) => entry.id === walletId)
+    if (!wallet || String(walletId).startsWith('temp-')) throw new Error('Account not found')
+
+    const adjustment = getBalanceAdjustment(wallet, actualBalance, { incomes, expenses, transfers })
+    if (!adjustment) throw new Error('Please enter a valid balance')
+
+    const dateKey = date ? normalizeDateKey(date) : formatLocalDateKey(new Date())
+    if (!dateKey) throw new Error('Please enter a valid date')
+    const currency = wallet.currency || 'PHP'
+
+    return runAction('budget.reconcileWallet', async () => {
+      const transfer = adjustment.direction
+        ? {
+            transferKind: TRANSFER_KINDS.ADJUSTMENT,
+            [adjustment.direction === 'in' ? 'toWalletId' : 'fromWalletId']: walletId,
+            amount: adjustment.amount,
+            currency,
+            date: dateKey,
+            notes: String(note || '').trim(),
+            reconciledBalance: adjustment.actualBalance
+          }
+        : null
+      const transferId = await walletService.reconcileWallet({
+        walletId,
+        transfer,
+        walletUpdates: {
+          lastReconciledAt: new Date().toISOString(),
+          lastReconciledBalance: adjustment.actualBalance
+        }
+      }, user.uid)
+      return {
+        adjusted: Boolean(transfer),
+        transferId,
+        difference: adjustment.difference,
+        previousBalance: adjustment.currentBalance,
+        newBalance: adjustment.actualBalance,
+        currency
+      }
+    })
+  }, [dataReady, expenses, incomes, normalizeDateKey, transfers, user, wallets])
 
   const addCategory = useCallback(async (category) => {
     if (!user) return
 
-    try {
-      setError(null)
+    return runAction('budget.addCategory', async () => {
       const nextName = normalizeCategoryName(category?.name)
       if (!nextName) throw new Error('Category name is required')
 
@@ -665,106 +873,208 @@ export function useBudget(options = {}) {
       if (alreadyExists) throw new Error('A category with that name already exists')
 
       return await categoryService.addCategory(category, user.uid)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [categories, normalizeCategoryName, user])
 
   const upsertBudget = useCallback(async (budgetInput) => {
     if (!user) return
 
-    try {
-      setError(null)
+    return runAction('budget.upsertBudget', async () => {
       await budgetService.upsertBudget({
         ...budgetInput,
         amount: Number(budgetInput.amount),
         monthKey: budgetInput.monthKey || selectedMonthKey
       }, user.uid)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [selectedMonthKey, user])
 
   const deleteBudget = useCallback(async (budgetId) => {
-    try {
-      setError(null)
+    return runAction('budget.deleteBudget', async () => {
       await budgetService.deleteBudget(budgetId)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [])
 
   const copyPreviousMonthBudgets = useCallback(async ({ includeCarryover = false } = {}) => {
     if (!user) return { copied: 0, skipped: 0 }
 
-    try {
-      setError(null)
+    return runAction('budget.copyPreviousMonthBudgets', async () => {
       const prevMonthKey = getPreviousMonthKey(selectedYear, selectedMonth)
       const prevBudgets = await budgetService.getBudgetsForMonth(user.uid, prevMonthKey)
       if (!prevBudgets.length) return { copied: 0, skipped: 0 }
 
       const existingCategoryIds = new Set(budgets.map((b) => b.categoryId))
-      const validCategoryMap = new Map(categories.map((c) => [c.id, c]))
       const [prevYearStr, prevMonthStr] = prevMonthKey.split('-')
       const prevYearNum = Number(prevYearStr)
       const prevMonthIndex = Number(prevMonthStr) - 1
 
       const prevMonthExpenses = includeCarryover
-        ? expenses
-            .filter((expense) => isVisibleManagedExpense(expense))
+        ? visibleExpenses
             .filter((expense) => {
               const date = parseLocalDate(expense.date)
               return date && date.getFullYear() === prevYearNum && date.getMonth() === prevMonthIndex
             })
         : []
 
+      const { copies, skipped } = buildBudgetCopies(prevBudgets, {
+        categories,
+        existingCategoryIds,
+        getCarryover: includeCarryover
+          ? (prev, category, amount, currency) => {
+              const prevEffective = amount + moneyNumber(prev.carryover)
+              const prevSpent = getBudgetSpending(category, prevMonthExpenses, wallets, currency)
+              return Math.max(Math.round((prevEffective - prevSpent) * 100) / 100, 0)
+            }
+          : null
+      })
+
       let copied = 0
-      let skipped = 0
-
-      for (const prev of prevBudgets) {
-        const category = validCategoryMap.get(prev.categoryId)
-        if (!category || existingCategoryIds.has(prev.categoryId)) {
-          skipped++
-          continue
-        }
-
-        const amount = moneyNumber(prev.amount)
-        if (!(amount > 0)) {
-          skipped++
-          continue
-        }
-
-        const currency = prev.currency || 'PHP'
-        let carryover = 0
-        if (includeCarryover) {
-          const prevEffective = amount + moneyNumber(prev.carryover)
-          const prevSpent = getBudgetSpending(category, prevMonthExpenses, wallets, currency)
-          carryover = Math.max(Math.round((prevEffective - prevSpent) * 100) / 100, 0)
-        }
-
-        await budgetService.upsertBudget({
-          categoryId: category.id,
-          categoryName: category.name,
-          amount,
-          carryover,
-          currency,
-          monthKey: selectedMonthKey
-        }, user.uid)
+      for (const copy of copies) {
+        await budgetService.upsertBudget({ ...copy, monthKey: selectedMonthKey }, user.uid)
         copied++
       }
 
       return { copied, skipped }
-    } catch (err) {
-      setError(err.message)
-      throw err
+    })
+  }, [budgets, categories, visibleExpenses, selectedMonth, selectedMonthKey, selectedYear, user, wallets])
+
+  const userSettings = settingsState.uid === user?.uid ? settingsState.data : null
+  const settingsFailed = settingsState.uid === user?.uid && settingsState.error === true
+  // "Repeat budgets monthly" (synced, default on).
+  const repeatBudgets = userSettings?.repeatBudgets !== false
+
+  const updateUserSettings = useCallback(async (updates) => {
+    if (!user?.uid) throw new Error('Please sign in to change settings')
+    return runAction('budget.updateUserSettings', () => userSettingsService.updateSettings(user.uid, updates))
+  }, [user?.uid])
+
+  const setRepeatBudgets = useCallback((enabled) => (
+    updateUserSettings({ repeatBudgets: Boolean(enabled) })
+  ), [updateUserSettings])
+
+  const dismissBudgetAutoCopy = useCallback(() => setBudgetAutoCopy(null), [])
+
+  useEffect(() => {
+    autoCopyAttemptsRef.current = new Set()
+    starterSeedAttemptedRef.current = new Set()
+  }, [user?.uid])
+
+  // Repeat budgets monthly: the first time the current month is opened with no budgets, copy
+  // last month's (without carryover) once, and mark the month so deletions stick. Runs only on
+  // server-confirmed data so a stale cache on another device cannot copy deleted budgets back.
+  const settingsReadyFromServer = settingsState.uid === user?.uid && settingsState.loaded && settingsState.fromServer
+  const monthAlreadyAutoCopied = userSettings?.budgetAutoCopiedMonths?.[selectedMonthKey] === true
+  useEffect(() => {
+    if (!user?.uid || deletionPending || !dataReady || !serverDataReady || !settingsReadyFromServer) return
+    if (budgetsSyncedFor !== `${user.uid}:${selectedMonthKey}`) return
+    const now = new Date()
+    const action = getBudgetAutoCopyAction({
+      repeatBudgets,
+      isCurrentMonth: selectedYear === now.getFullYear() && selectedMonth === now.getMonth(),
+      monthMarked: monthAlreadyAutoCopied,
+      budgetCount: budgets.length
+    })
+    if (!action) return
+
+    // One attempt per month per session, shared by 'mark' and 'copy': once the month has been
+    // seen with budgets, deleting them all in this session never triggers a copy either.
+    const attemptKey = `${user.uid}:${selectedMonthKey}`
+    if (autoCopyAttemptsRef.current.has(attemptKey)) return
+    autoCopyAttemptsRef.current.add(attemptKey)
+
+    const uid = user.uid
+    const monthKey = selectedMonthKey
+    if (action === 'mark') {
+      Promise.resolve()
+        .then(() => userSettingsService.updateSettings(uid, { budgetAutoCopiedMonths: { [monthKey]: true } }))
+        .catch((err) => {
+          autoCopyAttemptsRef.current.delete(attemptKey)
+          reportAppError('budget.markBudgetMonth', err)
+        })
+      return
     }
-  }, [budgets, categories, expenses, selectedMonth, selectedMonthKey, selectedYear, user, wallets])
+    const fromMonthKey = getPreviousMonthKey(selectedYear, selectedMonth)
+    Promise.resolve()
+      .then(() => budgetService.getBudgetsForMonth(uid, fromMonthKey))
+      .then(async (prevBudgets) => {
+        const { copies } = buildBudgetCopies(Array.isArray(prevBudgets) ? prevBudgets : [], { categories })
+        // Nothing to copy: leave the month unmarked so budgets added to last month later still count.
+        if (copies.length === 0) return
+        const { copied = 0 } = (await budgetService.autoCopyBudgets({ monthKey, budgets: copies }, uid)) || {}
+        if (copied > 0) setBudgetAutoCopy({ monthKey, fromMonthKey, copied })
+      })
+      .catch((err) => {
+        autoCopyAttemptsRef.current.delete(attemptKey)
+        reportAppError('budget.autoCopyBudgets', err)
+      })
+  }, [budgets.length, budgetsSyncedFor, categories, dataReady, deletionPending, monthAlreadyAutoCopied, repeatBudgets, selectedMonth, selectedMonthKey, selectedYear, serverDataReady, settingsReadyFromServer, user?.uid])
+
+  // Starter categories: seeded once for a brand-new account (no categories, expenses or
+  // income, never seeded before). The marker is synced, so deleting them never re-seeds.
+  const starterCategoriesSeeded = Boolean(userSettings?.starterCategoriesSeededAt)
+  useEffect(() => {
+    if (!user?.uid || deletionPending || !dataReady || !serverDataReady || !settingsReadyFromServer) return
+    if (starterCategoriesSeeded || categories.length > 0 || expenses.length > 0 || incomes.length > 0) return
+    const uid = user.uid
+    if (starterSeedAttemptedRef.current.has(uid)) return
+    starterSeedAttemptedRef.current.add(uid)
+
+    Promise.resolve()
+      .then(() => categoryService.seedStarterCategories(STARTER_CATEGORIES, uid))
+      .catch((err) => {
+        starterSeedAttemptedRef.current.delete(uid)
+        reportAppError('budget.seedStarterCategories', err)
+      })
+  }, [categories.length, dataReady, deletionPending, expenses.length, incomes.length, serverDataReady, settingsReadyFromServer, starterCategoriesSeeded, user?.uid])
+
+  useEffect(() => {
+    previousMonthBudgetCountsRef.current = new Map()
+  }, [user?.uid])
+
+  // New month with no budgets yet: look up (once per month) how many budgets last month had,
+  // so the app can offer to copy them forward (only when budgets do not repeat automatically).
+  const offerBudgetCopy = !repeatBudgets || settingsFailed
+  useEffect(() => {
+    if (!offerBudgetCopy) return undefined
+    if (!user?.uid || deletionPending || !dataReady || budgetsLoadedFor !== selectedMonthKey || budgets.length > 0) return undefined
+    const now = new Date()
+    if (selectedYear !== now.getFullYear() || selectedMonth !== now.getMonth()) return undefined
+
+    const monthKey = selectedMonthKey
+    const cache = previousMonthBudgetCountsRef.current
+    if (cache.has(monthKey)) {
+      const count = cache.get(monthKey)
+      if (typeof count === 'number') setPreviousMonthBudgets({ monthKey, count })
+      return undefined
+    }
+
+    // The state is keyed by monthKey, so a result that lands after this effect re-ran is still
+    // valid; only a result for a previous user (cache was replaced) is dropped. Wrapped in a
+    // promise so a synchronous throw can never escape the effect.
+    cache.set(monthKey, null)
+    const uid = user.uid
+    const prevMonthKey = getPreviousMonthKey(selectedYear, selectedMonth)
+    Promise.resolve()
+      .then(() => budgetService.getBudgetsForMonth(uid, prevMonthKey))
+      .then((items) => {
+        const count = (Array.isArray(items) ? items : []).filter((item) => moneyNumber(item.amount) > 0).length
+        cache.set(monthKey, count)
+        if (previousMonthBudgetCountsRef.current === cache) setPreviousMonthBudgets({ monthKey, count })
+      })
+      .catch((err) => {
+        cache.delete(monthKey)
+        reportAppError('budget.previousMonthBudgets', err)
+      })
+    return undefined
+  }, [budgets.length, budgetsLoadedFor, dataReady, deletionPending, offerBudgetCopy, selectedMonth, selectedMonthKey, selectedYear, user?.uid])
+
+  // With "Repeat budgets monthly" on, empty months are filled automatically, so the
+  // "copy last month" prompt is suppressed (unless settings could not be loaded).
+  const previousMonthBudgetCount = !offerBudgetCopy || previousMonthBudgets.monthKey !== selectedMonthKey
+    ? 0
+    : previousMonthBudgets.count
 
   const ensureSubscriptionCategory = useCallback(async () => {
-    const existingCategory = categories.some((category) => normalizeCategoryName(category.name) === 'subscription')
+    const existingCategory = categories.some((category) => SUBSCRIPTION_CATEGORY_NAMES.has(normalizeCategoryName(category.name)))
     if (!existingCategory && user) {
       await categoryService.addCategory({
         name: 'Subscription',
@@ -794,30 +1104,23 @@ export function useBudget(options = {}) {
 
     setWallets((prev) => [tempWallet, ...prev])
 
-    try {
-      setError(null)
-      const id = await walletService.addWallet(wallet, user.uid)
-      setWallets((prev) => prev.filter((entry) => entry.id !== tempId))
-      return id
-    } catch (err) {
-      setWallets((prev) => prev.filter((entry) => entry.id !== tempId))
-      setError(err.message)
-      throw err
-    }
+    return runAction('budget.addWallet', async () => {
+      try {
+        return await walletService.addWallet(wallet, user.uid)
+      } finally {
+        setWallets((prev) => prev.filter((entry) => entry.id !== tempId))
+      }
+    })
   }, [user])
 
   const deleteWallet = useCallback(async (id) => {
-    try {
-      setError(null)
+    return runAction('budget.deleteWallet', async () => {
       if ([...incomes, ...expenses, ...subscriptions, ...recurringIncomes].some((entry) => entry.walletId === id)
         || transfers.some((entry) => entry.fromWalletId === id || entry.toWalletId === id)) {
         throw new Error('This account has linked records. Reassign or remove those records before deleting the account.')
       }
       await walletService.deleteWallet(id)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [incomes, expenses, subscriptions, recurringIncomes, transfers])
 
   const editWallet = useCallback((wallet) => {
@@ -825,20 +1128,15 @@ export function useBudget(options = {}) {
   }, [])
 
   const updateWallet = useCallback(async (updatedWallet) => {
-    try {
-      setError(null)
+    return runAction('budget.updateWallet', async () => {
       const { id, ...updates } = updatedWallet
       await walletService.updateWallet(id, updates)
-      setEditingWallet(null)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+      setEditingWallet((current) => (current?.id === id ? null : current))
+    })
   }, [])
 
   const deleteCategory = useCallback(async (id) => {
-    try {
-      setError(null)
+    return runAction('budget.deleteCategory', async () => {
       const categoryToDelete = categories.find((category) => category.id === id)
       const categoryName = categoryToDelete?.name || ''
       const linkedExpenses = expenses.filter((expense) => expense.categoryId === id || expense.category === categoryName)
@@ -855,10 +1153,7 @@ export function useBudget(options = {}) {
 
       await categoryService.deleteCategory(id)
       setEditingCategory((current) => (current?.id === id ? null : current))
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [categories, expenses, user?.uid])
 
   const editCategory = useCallback((category) => {
@@ -866,8 +1161,7 @@ export function useBudget(options = {}) {
   }, [])
 
   const updateCategory = useCallback(async (updatedCategory) => {
-    try {
-      setError(null)
+    return runAction('budget.updateCategory', async () => {
       const nextName = normalizeCategoryName(updatedCategory?.name)
       if (!nextName) throw new Error('Category name is required')
 
@@ -890,88 +1184,23 @@ export function useBudget(options = {}) {
         }
       }
 
-      setEditingCategory(null)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+      setEditingCategory((current) => (current?.id === id ? null : current))
+    })
   }, [categories, expenses, normalizeCategoryName])
-
-  const nextSubscriptionDate = useCallback((subscription, currentDate) => {
-    switch (subscription.intervalType) {
-      case 'weekly':
-        return addDays(currentDate, 7)
-      case 'yearly':
-        return addMonths(currentDate, 12)
-      case 'custom':
-        return addDays(currentDate, Math.max(parseInt(subscription.customIntervalDays || 0, 10), 1))
-      case 'monthly':
-      default:
-        return addMonths(currentDate, 1)
-    }
-  }, [addDays, addMonths])
-
-  const nextRecurringIncomeDate = useCallback((recurringIncome, currentDate) => {
-    switch (recurringIncome.intervalType) {
-      case 'weekly':
-        return addDays(currentDate, 7)
-      case 'yearly':
-        return addMonths(currentDate, 12)
-      case 'custom':
-        return addDays(currentDate, Math.max(parseInt(recurringIncome.customIntervalDays || 0, 10), 1))
-      case 'monthly':
-      default:
-        return addMonths(currentDate, 1)
-    }
-  }, [addDays, addMonths])
-
-  const getCurrentDueDate = useCallback((subscription, todayKey) => {
-    const firstDate = normalizeDateKey(subscription.nextDueDate || subscription.nextRunDate || subscription.startDate)
-    if (!firstDate || firstDate > todayKey) return null
-
-    let dueDate = firstDate
-    let nextDate = nextSubscriptionDate(subscription, dueDate)
-
-    while (nextDate && nextDate <= todayKey) {
-      dueDate = nextDate
-      nextDate = nextSubscriptionDate(subscription, dueDate)
-    }
-
-    return dueDate
-  }, [nextSubscriptionDate, normalizeDateKey])
-
-  const getCurrentRecurringIncomeDueDate = useCallback((recurringIncome, todayKey) => {
-    const firstDate = normalizeDateKey(recurringIncome.nextDueDate || recurringIncome.startDate)
-    if (!firstDate || firstDate > todayKey) return null
-
-    let dueDate = firstDate
-    let nextDate = nextRecurringIncomeDate(recurringIncome, dueDate)
-
-    while (nextDate && nextDate <= todayKey) {
-      dueDate = nextDate
-      nextDate = nextRecurringIncomeDate(recurringIncome, dueDate)
-    }
-
-    return dueDate
-  }, [nextRecurringIncomeDate, normalizeDateKey])
 
   const addSubscription = useCallback(async (subscription) => {
     if (!user) return
 
-    try {
-      setError(null)
+    return runAction('budget.addSubscription', async () => {
       if (!isPro) throw new Error('Subscriptions are part of Pitaka Pro')
       await ensureSubscriptionCategory()
       return await subscriptionService.addSubscription({
         ...subscription,
         category: 'Subscription',
         lastPostedDate: null,
-        nextDueDate: normalizeDateKey(subscription.startDate)
+        nextDueDate: getFirstOccurrence(subscription) || normalizeDateKey(subscription.startDate)
       }, user.uid)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [ensureSubscriptionCategory, isPro, normalizeDateKey, user])
 
   const editSubscription = useCallback((subscription) => {
@@ -979,8 +1208,7 @@ export function useBudget(options = {}) {
   }, [])
 
   const updateSubscription = useCallback(async (updatedSubscription) => {
-    try {
-      setError(null)
+    return runAction('budget.updateSubscription', async () => {
       if (!isPro) throw new Error('Subscriptions are part of Pitaka Pro')
       await ensureSubscriptionCategory()
       const { id, ...updates } = updatedSubscription
@@ -990,48 +1218,43 @@ export function useBudget(options = {}) {
         Number(editingSubscription?.customIntervalDays || 0) !== Number(updates.customIntervalDays || 0)
       )
 
+      const lastPostedDate = (subscriptions.find((entry) => entry.id === id) || editingSubscription)?.lastPostedDate || null
+
       await subscriptionService.updateSubscription(id, {
         ...updates,
         category: 'Subscription',
         ...(scheduleChanged
           ? {
-              lastPostedDate: null,
-              nextDueDate: normalizeDateKey(updates.startDate)
+              lastPostedDate,
+              nextDueDate: getRescheduledNextDueDate({ ...updates, lastPostedDate }, formatLocalDateKey(new Date()))
             }
           : {})
       })
-      setEditingSubscription(null)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
-  }, [editingSubscription, ensureSubscriptionCategory, isPro, normalizeDateKey])
+      setEditingSubscription((current) => (current?.id === id ? null : current))
+    })
+  }, [editingSubscription, ensureSubscriptionCategory, isPro, subscriptions])
 
   const deleteSubscription = useCallback(async (id) => {
-    try {
-      setError(null)
+    return runAction('budget.deleteSubscription', async () => {
       await subscriptionService.deleteSubscription(id)
       setEditingSubscription((current) => (current?.id === id ? null : current))
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [])
 
-  const postSubscriptionBill = useCallback(async (subscriptionId) => {
-    if (!user) throw new Error('Please sign in to post a bill')
+  const postSubscriptionBill = useCallback(async (subscriptionOrId) => {
+    return runAction('budget.postSubscriptionBill', async () => {
+      if (!user) throw new Error('Please sign in to post a bill')
 
-    const subscription = subscriptions.find((entry) => entry.id === subscriptionId)
-    if (!subscription) throw new Error('Subscription not found')
+      const subscriptionId = typeof subscriptionOrId === 'object' ? subscriptionOrId?.id : subscriptionOrId
+      const subscription = subscriptions.find((entry) => entry.id === subscriptionId)
+      if (!subscription) throw new Error('Subscription not found')
 
-    const dueDate = normalizeDateKey(subscription.nextDueDate || subscription.nextRunDate || subscription.startDate)
-    if (!dueDate) throw new Error('Subscription is missing a valid due date')
+      const dueDate = getManualPostDueDate(subscription, formatLocalDateKey(new Date()))
+      if (!dueDate) throw new Error('Subscription is missing a valid due date')
 
-    const alreadyPosted = expenses.some((expense) => expense.subscriptionId === subscriptionId && normalizeDateKey(expense.date) === dueDate)
-    if (alreadyPosted) throw new Error('This bill has already been posted')
+      const alreadyPosted = expenses.some((expense) => expense.subscriptionId === subscriptionId && normalizeDateKey(expense.date) === dueDate)
+      if (alreadyPosted) throw new Error('This bill has already been posted')
 
-    try {
-      setError(null)
       await ensureSubscriptionCategory()
       await expenseService.addExpense({
         description: subscription.name,
@@ -1045,28 +1268,25 @@ export function useBudget(options = {}) {
 
       await subscriptionService.updateSubscription(subscription.id, {
         lastPostedDate: dueDate,
-        nextDueDate: nextSubscriptionDate(subscription, dueDate)
+        nextDueDate: getNextOccurrenceAfter(subscription, dueDate)
       })
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
-  }, [ensureSubscriptionCategory, expenses, nextSubscriptionDate, normalizeDateKey, subscriptions, user])
+    })
+  }, [ensureSubscriptionCategory, expenses, normalizeDateKey, subscriptions, user])
 
-  const postRecurringIncome = useCallback(async (recurringIncomeId) => {
-    if (!user) throw new Error('Please sign in to post recurring income')
+  const postRecurringIncome = useCallback(async (recurringIncomeOrId) => {
+    return runAction('budget.postRecurringIncome', async () => {
+      if (!user) throw new Error('Please sign in to post recurring income')
 
-    const recurringIncome = recurringIncomes.find((entry) => entry.id === recurringIncomeId)
-    if (!recurringIncome) throw new Error('Recurring income not found')
+      const recurringIncomeId = typeof recurringIncomeOrId === 'object' ? recurringIncomeOrId?.id : recurringIncomeOrId
+      const recurringIncome = recurringIncomes.find((entry) => entry.id === recurringIncomeId)
+      if (!recurringIncome) throw new Error('Recurring income not found')
 
-    const dueDate = normalizeDateKey(recurringIncome.nextDueDate || recurringIncome.startDate)
-    if (!dueDate) throw new Error('Recurring income is missing a valid due date')
+      const dueDate = getManualPostDueDate(recurringIncome, formatLocalDateKey(new Date()))
+      if (!dueDate) throw new Error('Recurring income is missing a valid due date')
 
-    const alreadyPosted = incomes.some((income) => income.recurringIncomeId === recurringIncomeId && normalizeDateKey(income.date) === dueDate)
-    if (alreadyPosted) throw new Error('This recurring income has already been posted')
+      const alreadyPosted = incomes.some((income) => income.recurringIncomeId === recurringIncomeId && normalizeDateKey(income.date) === dueDate)
+      if (alreadyPosted) throw new Error('This recurring income has already been posted')
 
-    try {
-      setError(null)
       await incomeService.addIncome({
         source: recurringIncome.source,
         amount: parseFloat(recurringIncome.amount || 0),
@@ -1079,16 +1299,15 @@ export function useBudget(options = {}) {
 
       await recurringIncomeService.updateRecurringIncome(recurringIncome.id, {
         lastPostedDate: dueDate,
-        nextDueDate: nextRecurringIncomeDate(recurringIncome, dueDate)
+        nextDueDate: getNextOccurrenceAfter(recurringIncome, dueDate)
       })
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
-  }, [incomes, nextRecurringIncomeDate, normalizeDateKey, recurringIncomes, user])
+    })
+  }, [incomes, normalizeDateKey, recurringIncomes, user])
 
+  // Auto-post every missed occurrence (see getDueOccurrences) only on server-confirmed data,
+  // writing the posts and the schedule advance in one batch that never overwrites existing records.
   useEffect(() => {
-    if (!user || deletionPending || !dataReady || !isPro || subscriptions.length === 0) return
+    if (!user || deletionPending || !dataReady || !serverDataReady || !isPro || subscriptions.length === 0) return
 
     const todayKey = formatLocalDateKey(new Date())
 
@@ -1096,52 +1315,36 @@ export function useBudget(options = {}) {
       if (!subscription?.id || subscription.isActive === false) return
       if (processingSubscriptionsRef.current.has(subscription.id)) return
 
-      const dueDate = getCurrentDueDate(subscription, todayKey)
-      if (!dueDate) return
+      const dueDates = getDueOccurrences(subscription, todayKey)
+      if (dueDates.length === 0) return
 
-      const alreadyPosted = expenses.some((expense) => expense.subscriptionId === subscription.id && normalizeDateKey(expense.date) === dueDate)
-
-      if (alreadyPosted) {
-        const nextDueDate = nextSubscriptionDate(subscription, dueDate)
-        const storedNextDueDate = normalizeDateKey(subscription.nextDueDate || subscription.nextRunDate)
-
-        if (nextDueDate && storedNextDueDate !== nextDueDate) {
-          processingSubscriptionsRef.current.add(subscription.id)
-          Promise.resolve()
-            .then(() => subscriptionService.updateSubscription(subscription.id, {
-              lastPostedDate: dueDate,
-              nextDueDate
-            }))
-            .catch((err) => {
-              console.error('Failed to advance already-posted subscription:', err)
-              setError(err.message)
-            })
-            .finally(() => {
-              processingSubscriptionsRef.current.delete(subscription.id)
-            })
-        }
-        return
-      }
+      const postedDates = new Set(
+        expenses
+          .filter((expense) => expense.subscriptionId === subscription.id)
+          .map((expense) => normalizeDateKey(expense.date))
+      )
+      const datesToPost = dueDates.filter((date) => !postedDates.has(date))
+      const lastDueDate = dueDates[dueDates.length - 1]
 
       processingSubscriptionsRef.current.add(subscription.id)
 
       Promise.resolve()
         .then(async () => {
-          await ensureSubscriptionCategory()
-          await expenseService.addExpense({
-            description: subscription.name,
-            amount: parseFloat(subscription.amount || 0),
-            date: dueDate,
-            walletId: subscription.walletId || null,
-            currency: subscription.currency || null,
+          if (datesToPost.length > 0) await ensureSubscriptionCategory()
+          await expenseService.autoPostSubscriptionBills({
             subscriptionId: subscription.id,
-            postingSource: 'auto-next-due'
+            expenses: datesToPost.map((date) => ({
+              description: subscription.name,
+              amount: moneyNumber(subscription.amount),
+              date,
+              walletId: subscription.walletId || null,
+              currency: subscription.currency || null
+            })),
+            scheduleUpdates: {
+              lastPostedDate: lastDueDate,
+              nextDueDate: getNextOccurrenceAfter(subscription, lastDueDate)
+            }
           }, user.uid)
-
-          await subscriptionService.updateSubscription(subscription.id, {
-            lastPostedDate: dueDate,
-            nextDueDate: nextSubscriptionDate(subscription, dueDate)
-          })
         })
         .catch((err) => {
           console.error('Failed to auto-process subscription:', err)
@@ -1151,10 +1354,10 @@ export function useBudget(options = {}) {
           processingSubscriptionsRef.current.delete(subscription.id)
         })
     })
-  }, [ensureSubscriptionCategory, expenses, getCurrentDueDate, isPro, nextSubscriptionDate, normalizeDateKey, subscriptions, user, deletionPending, dataReady])
+  }, [ensureSubscriptionCategory, expenses, isPro, normalizeDateKey, subscriptions, user, deletionPending, dataReady, serverDataReady])
 
   useEffect(() => {
-    if (!user || deletionPending || !dataReady || recurringIncomes.length === 0 || !enableRecurringIncomes) return
+    if (!user || deletionPending || !dataReady || !serverDataReady || recurringIncomes.length === 0 || !enableRecurringIncomes) return
 
     const todayKey = formatLocalDateKey(new Date())
 
@@ -1162,52 +1365,34 @@ export function useBudget(options = {}) {
       if (!recurringIncome?.id || recurringIncome.isActive === false) return
       if (processingRecurringIncomesRef.current.has(recurringIncome.id)) return
 
-      const dueDate = getCurrentRecurringIncomeDueDate(recurringIncome, todayKey)
-      if (!dueDate) return
+      const dueDates = getDueOccurrences(recurringIncome, todayKey)
+      if (dueDates.length === 0) return
 
-      const alreadyPosted = incomes.some((income) => income.recurringIncomeId === recurringIncome.id && normalizeDateKey(income.date) === dueDate)
-
-      if (alreadyPosted) {
-        const nextDueDate = nextRecurringIncomeDate(recurringIncome, dueDate)
-        const storedNextDueDate = normalizeDateKey(recurringIncome.nextDueDate)
-
-        if (nextDueDate && storedNextDueDate !== nextDueDate) {
-          processingRecurringIncomesRef.current.add(recurringIncome.id)
-          Promise.resolve()
-            .then(() => recurringIncomeService.updateRecurringIncome(recurringIncome.id, {
-              lastPostedDate: dueDate,
-              nextDueDate
-            }))
-            .catch((err) => {
-              console.error('Failed to advance already-posted recurring income:', err)
-              setError(err.message)
-            })
-            .finally(() => {
-              processingRecurringIncomesRef.current.delete(recurringIncome.id)
-            })
-        }
-        return
-      }
+      const postedDates = new Set(
+        incomes
+          .filter((income) => income.recurringIncomeId === recurringIncome.id)
+          .map((income) => normalizeDateKey(income.date))
+      )
+      const datesToPost = dueDates.filter((date) => !postedDates.has(date))
+      const lastDueDate = dueDates[dueDates.length - 1]
 
       processingRecurringIncomesRef.current.add(recurringIncome.id)
 
       Promise.resolve()
-        .then(async () => {
-          await incomeService.addIncome({
+        .then(() => incomeService.autoPostRecurringIncomes({
+          recurringIncomeId: recurringIncome.id,
+          incomes: datesToPost.map((date) => ({
             source: recurringIncome.source,
-            amount: parseFloat(recurringIncome.amount || 0),
-            date: dueDate,
+            amount: moneyNumber(recurringIncome.amount),
+            date,
             walletId: recurringIncome.walletId || null,
-            currency: recurringIncome.currency || null,
-            recurringIncomeId: recurringIncome.id,
-            postingSource: 'auto-next-due'
-          }, user.uid)
-
-          await recurringIncomeService.updateRecurringIncome(recurringIncome.id, {
-            lastPostedDate: dueDate,
-            nextDueDate: nextRecurringIncomeDate(recurringIncome, dueDate)
-          })
-        })
+            currency: recurringIncome.currency || null
+          })),
+          scheduleUpdates: {
+            lastPostedDate: lastDueDate,
+            nextDueDate: getNextOccurrenceAfter(recurringIncome, lastDueDate)
+          }
+        }, user.uid))
         .catch((err) => {
           console.error('Failed to auto-process recurring income:', err)
           setError(err.message)
@@ -1216,97 +1401,79 @@ export function useBudget(options = {}) {
           processingRecurringIncomesRef.current.delete(recurringIncome.id)
         })
     })
-  }, [getCurrentRecurringIncomeDueDate, incomes, nextRecurringIncomeDate, normalizeDateKey, recurringIncomes, user, enableRecurringIncomes, deletionPending, dataReady])
+  }, [incomes, normalizeDateKey, recurringIncomes, user, enableRecurringIncomes, deletionPending, dataReady, serverDataReady])
 
   const addTransfer = useCallback(async (transfer) => {
     if (!user) return
 
-    try {
-      setError(null)
+    return runAction('budget.addTransfer', async () => {
       return await transferService.addTransfer(transfer, user.uid)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [user])
 
   const updateTransfer = useCallback(async (transferId, updates) => {
-    try {
-      setError(null)
+    return runAction('budget.updateTransfer', async () => {
       await transferService.updateTransfer(transferId, updates)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [])
 
   const deleteTransfer = useCallback(async (transferId) => {
-    try {
-      setError(null)
+    return runAction('budget.deleteTransfer', async () => {
       const target = transfers.find((entry) => entry.id === transferId)
-      if (target && (target.transferKind === 'walletToSavings' || target.toSavingsId)) {
-        const amount = moneyNumber(target.amount)
-        const goalExists = savings.some((goal) => goal.id === target.toSavingsId)
-        if (goalExists && amount > 0) {
+      const type = target ? getTransferType(target) : 'transfer'
+      const amount = moneyNumber(target?.amount)
+      if (type === 'savingsContribution' && target.toSavingsId) {
+        const goal = savings.find((entry) => entry.id === target.toSavingsId)
+        if (goal && amount > 0) {
+          // After withdrawals the goal can hold less than this contribution; removing it would
+          // make the goal negative, which the rules reject (and offline would show until rolled back).
+          if (!goalCanCover(goal.currentAmount, amount)) {
+            throw new Error('This goal has less saved than this contribution. Delete the withdrawal first.')
+          }
           await transferService.deleteWalletToSavingsTransfer({
             transferId,
             savingsId: target.toSavingsId,
+            amount,
+            currentAmount: moneyNumber(goal.currentAmount)
+          })
+          return
+        }
+      }
+      // Deleting a withdrawal puts the money back into its goal (when the goal still exists).
+      if (type === 'savingsWithdrawal' && target.fromSavingsId) {
+        const goalExists = savings.some((entry) => entry.id === target.fromSavingsId)
+        if (goalExists && amount > 0) {
+          await transferService.deleteSavingsWithdrawalTransfer({
+            transferId,
+            savingsId: target.fromSavingsId,
             amount
           })
           return
         }
       }
       await transferService.deleteTransfer(transferId)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [savings, transfers])
 
   const addInvestment = useCallback(async (investment) => {
     if (!user) return
 
-    try {
-      setError(null)
+    return runAction('budget.addInvestment', async () => {
       return await investmentService.addInvestment(investment, user.uid)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [user])
 
   const updateInvestment = useCallback(async (investmentId, updates) => {
-    try {
-      setError(null)
+    return runAction('budget.updateInvestment', async () => {
       await investmentService.updateInvestment(investmentId, updates)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [])
 
   const deleteInvestment = useCallback(async (investmentId) => {
-    try {
-      setError(null)
+    return runAction('budget.deleteInvestment', async () => {
       await investmentService.deleteInvestment(investmentId)
-    } catch (err) {
-      setError(err.message)
-      throw err
-    }
+    })
   }, [])
-
-  const categoryNameById = useMemo(() => (
-    new Map(categories.map((entry) => [entry.id, entry.name]))
-  ), [categories])
-
-  const visibleExpenses = useMemo(() => (
-    expenses
-      .filter((expense) => isVisibleManagedExpense(expense))
-      .map((expense) => ({
-        ...expense,
-        category: resolveExpenseCategoryName(expense, categoryNameById)
-      }))
-  ), [expenses, categoryNameById])
 
   const filteredIncomes = useMemo(() => (
     incomes.filter((income) => {
@@ -1374,16 +1541,27 @@ export function useBudget(options = {}) {
     computeWalletBalances(wallets, { incomes, expenses: visibleExpenses, transfers })
   ), [wallets, incomes, visibleExpenses, transfers])
 
+  // Budgets are monthly, so spending is always measured for the selected month (even in the yearly view)
+  const selectedMonthExpenses = useMemo(() => (
+    visibleExpenses.filter((expense) => {
+      const date = parseLocalDate(expense.date)
+      return !!date && date.getMonth() === selectedMonth && date.getFullYear() === selectedYear
+    })
+  ), [visibleExpenses, selectedMonth, selectedYear])
+
   const categoryBudgets = useMemo(() => (
     categories.map((category) => {
       const matchingBudget = budgets.find((budget) => budget.categoryId === category.id)
       const currency = matchingBudget?.currency || 'PHP'
-      const spent = getBudgetSpending(category, filteredExpenses, wallets, currency)
+      const spent = getBudgetSpending(category, selectedMonthExpenses, wallets, currency)
       const amount = parseFloat(matchingBudget?.amount || 0)
       const carryover = parseFloat(matchingBudget?.carryover || 0)
-      const effectiveAmount = amount + carryover
-      const hasBudget = effectiveAmount > 0
-      const utilization = hasBudget ? (spent / effectiveAmount) * 100 : 0
+      const spentCents = toCents(spent)
+      const effectiveCents = toCents(amount) + toCents(carryover)
+      const remainingCents = effectiveCents - spentCents
+      const effectiveAmount = fromCents(effectiveCents)
+      const hasBudget = effectiveCents > 0
+      const utilization = hasBudget ? (spentCents / effectiveCents) * 100 : 0
       const now = new Date()
       const daysRemaining = selectedYear === now.getFullYear() && selectedMonth === now.getMonth()
         ? new Date(selectedYear, selectedMonth + 1, 0).getDate() - now.getDate() + 1
@@ -1399,12 +1577,12 @@ export function useBudget(options = {}) {
         spent,
         hasBudget,
         utilization,
-        remaining: hasBudget ? effectiveAmount - spent : null,
-        dailyAllowance: hasBudget && daysRemaining ? Math.max(effectiveAmount - spent, 0) / daysRemaining : null,
+        remaining: hasBudget ? fromCents(remainingCents) : null,
+        dailyAllowance: hasBudget && daysRemaining ? fromCents(Math.max(remainingCents, 0)) / daysRemaining : null,
         status: !hasBudget ? 'unset' : utilization >= 100 ? 'over' : utilization >= 80 ? 'warning' : 'healthy'
       }
     })
-  ), [budgets, categories, filteredExpenses, wallets, selectedMonth, selectedYear])
+  ), [budgets, categories, selectedMonthExpenses, wallets, selectedMonth, selectedYear])
 
   const netWorthSummary = useMemo(() => {
     const walletTotals = summarizeByCurrency(
@@ -1527,7 +1705,8 @@ export function useBudget(options = {}) {
   }), [totalIncome, totalExpenses, totalSavings, totalInvestments, netIncome, expensesByCategory, walletBalances, creditCardSummaries])
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !user?.uid || loading) return
+    // Only cache once live data has loaded; otherwise an all-zero summary would overwrite the cache
+    if (typeof window === 'undefined' || !user?.uid || loading || !dataReady) return
 
     try {
       const cacheKey = getSummaryCacheKey(user.uid, timePeriod, selectedYear, selectedMonth)
@@ -1536,7 +1715,7 @@ export function useBudget(options = {}) {
     } catch {
       // Ignore cache write failures.
     }
-  }, [user?.uid, timePeriod, selectedYear, selectedMonth, loading, liveSummary])
+  }, [user?.uid, timePeriod, selectedYear, selectedMonth, loading, dataReady, liveSummary])
 
 
 
@@ -1588,11 +1767,22 @@ export function useBudget(options = {}) {
     expensesByCategory: effectiveExpensesByCategory,
     loading,
     error,
+    clearError,
     syncState,
+    previousMonthBudgetCount,
+    userSettings,
+    repeatBudgets,
+    budgetAutoCopy,
+    starterCategoriesSeeded,
 
     setSelectedMonth,
     setSelectedYear,
     setTimePeriod,
+    setRepeatBudgets,
+    updateUserSettings,
+    dismissBudgetAutoCopy,
+    reconcileWallet,
+    withdrawFromSavings,
     addIncome,
     addRecurringIncome,
     addExpense,
@@ -1600,6 +1790,7 @@ export function useBudget(options = {}) {
     addCategory,
     upsertBudget,
     copyPreviousMonthBudgets,
+    getAllBudgets,
     addWallet,
     addSubscription,
     postSubscriptionBill,
@@ -1616,6 +1807,9 @@ export function useBudget(options = {}) {
     deleteSubscription,
     deleteTransfer,
     deleteInvestment,
+    restoreIncome,
+    restoreExpense,
+    restoreTransfer,
     editIncome,
     editRecurringIncome,
     updateIncome,

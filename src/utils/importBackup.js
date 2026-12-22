@@ -12,6 +12,14 @@ function cleanBackupItem(item) {
   return payload
 }
 
+// Firestore rejects undefined field values; remapping an absent id must not add one.
+function dropUndefined(payload) {
+  Object.keys(payload).forEach((key) => {
+    if (payload[key] === undefined) delete payload[key]
+  })
+  return payload
+}
+
 function walletKey(w) {
   return [
     norm(w.name),
@@ -271,15 +279,29 @@ function jsonExpenseKey(exp) {
   ])
 }
 
+// Kinds that change how a transfer moves money (contributions keep '' for older backups).
+const KEYED_TRANSFER_KINDS = new Set(['adjustment', 'savingsWithdrawal'])
+
 function jsonTransferKey(tr) {
-  return JSON.stringify([
+  const key = [
     norm(tr.date), normAmount(tr.amount),
     jsonWalletRef(tr.fromWalletId, tr.fromWalletName),
     jsonWalletRef(tr.toWalletId, tr.toWalletName),
     tr.toSavingsId ? String(tr.toSavingsId) : '',
     norm(tr.notes)
-  ])
+  ]
+  // Only extended for withdrawals/adjustments so keys of existing records stay unchanged.
+  if (tr.fromSavingsId || KEYED_TRANSFER_KINDS.has(tr.transferKind)) {
+    key.push(tr.fromSavingsId ? String(tr.fromSavingsId) : '', KEYED_TRANSFER_KINDS.has(tr.transferKind) ? tr.transferKind : '')
+  }
+  return JSON.stringify(key)
 }
+
+function budgetKey(monthKey, categoryName) {
+  return `${norm(monthKey)}:${norm(categoryName)}`
+}
+
+const MONTH_KEY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
 
 /**
  * Restores a JSON backup while remapping old wallet/category/savings IDs to their newly created IDs.
@@ -299,6 +321,10 @@ export async function runJsonRestore({ backupData, existing, actions }) {
   const seenRecurring = new Set((existing.recurringIncomes || []).map(recurringIncomeKey))
   const seenSubscriptions = new Set((existing.subscriptions || []).map(subscriptionKey))
   const seenInvestments = new Set((existing.investments || []).map(investmentKey))
+  const existingCategoryNameById = new Map((existing.categories || []).map((c) => [c.id, c.name]))
+  const seenBudgets = new Set((existing.budgets || []).map((b) => (
+    budgetKey(b.monthKey, existingCategoryNameById.get(b.categoryId) || b.categoryName)
+  )))
 
   let restored = 0
   let skipped = 0
@@ -335,6 +361,33 @@ export async function runJsonRestore({ backupData, existing, actions }) {
     restored++
   }
 
+  // Budgets (version 2+) follow categories: categoryId is resolved by name, falling back to the
+  // remapped id. Budgets whose category cannot be resolved are skipped.
+  const backupCategoryNameById = new Map((backupData.categories || []).map((c) => [c.id, c.name]))
+  for (const item of backupData.budgets || []) {
+    const categoryName = item?.categoryName || backupCategoryNameById.get(item?.categoryId) || ''
+    const categoryId = existingCategoryByKey.get(norm(categoryName)) || categoryIdMap.get(item?.categoryId) || null
+    const amount = Number(item?.amount)
+    if (!categoryId || !MONTH_KEY_PATTERN.test(String(item?.monthKey || '')) || !Number.isFinite(amount) || amount < 0) {
+      skipped++
+      continue
+    }
+    const resolvedName = categoryName || existingCategoryNameById.get(categoryId) || ''
+    const key = budgetKey(item.monthKey, resolvedName)
+    if (seenBudgets.has(key)) { skipped++; continue }
+    const carryover = Number(item.carryover)
+    await actions.upsertBudget({
+      monthKey: item.monthKey,
+      categoryId,
+      categoryName: resolvedName,
+      amount,
+      carryover: Number.isFinite(carryover) && carryover > 0 ? carryover : 0,
+      ...(item.currency ? { currency: item.currency } : {})
+    })
+    seenBudgets.add(key)
+    restored++
+  }
+
   for (const item of backupData.savings || []) {
     const payload = cleanBackupItem(item)
     const key = savingsKey(payload)
@@ -358,6 +411,7 @@ export async function runJsonRestore({ backupData, existing, actions }) {
   for (const item of backupData.incomes || []) {
     const payload = cleanBackupItem(item)
     payload.walletId = remapWallet(payload.walletId)
+    dropUndefined(payload)
     const key = jsonIncomeKey(payload)
     if (seenIncomes.has(key)) { skipped++; continue }
     await actions.addIncome(payload)
@@ -369,6 +423,7 @@ export async function runJsonRestore({ backupData, existing, actions }) {
     const payload = cleanBackupItem(item)
     payload.walletId = remapWallet(payload.walletId)
     payload.categoryId = remapCategory(payload.categoryId)
+    dropUndefined(payload)
     const key = jsonExpenseKey(payload)
     if (seenExpenses.has(key)) { skipped++; continue }
     await actions.addExpense(payload)
@@ -381,6 +436,8 @@ export async function runJsonRestore({ backupData, existing, actions }) {
     payload.fromWalletId = remapWallet(payload.fromWalletId)
     payload.toWalletId = remapWallet(payload.toWalletId)
     payload.toSavingsId = remapSavings(payload.toSavingsId)
+    payload.fromSavingsId = remapSavings(payload.fromSavingsId)
+    dropUndefined(payload)
     const key = jsonTransferKey(payload)
     if (seenTransfers.has(key)) { skipped++; continue }
     await actions.addTransfer(payload)
@@ -391,6 +448,7 @@ export async function runJsonRestore({ backupData, existing, actions }) {
   for (const item of backupData.recurringIncomes || []) {
     const payload = cleanBackupItem(item)
     payload.walletId = remapWallet(payload.walletId)
+    dropUndefined(payload)
     const key = recurringIncomeKey(payload)
     if (seenRecurring.has(key)) { skipped++; continue }
     await actions.addRecurringIncome(payload)
@@ -401,6 +459,7 @@ export async function runJsonRestore({ backupData, existing, actions }) {
   for (const item of backupData.subscriptions || []) {
     const payload = cleanBackupItem(item)
     payload.walletId = remapWallet(payload.walletId)
+    dropUndefined(payload)
     const key = subscriptionKey(payload)
     if (seenSubscriptions.has(key)) { skipped++; continue }
     await actions.addSubscription(payload)

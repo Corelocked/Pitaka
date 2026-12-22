@@ -10,7 +10,10 @@ export async function mockAccount(
     authLoading = false,
     native = false,
     planningData = false,
-    manyAccounts = false
+    manyAccounts = false,
+    // Synced settings doc (userSettings/{uid}). Defaults to an account whose starter
+    // categories were already seeded, so empty fixtures stay empty; pass null for a brand-new user.
+    userSettings = { starterCategoriesSeededAt: 'fixture' }
   } = {}
 ) {
   if (native)
@@ -78,16 +81,70 @@ export async function mockAccount(
     window.__snapshotWrites = [];
     const listeners = new Map();
     window.__setFixtureSync = metadata => listeners.forEach(pairs => pairs.forEach(([, callback]) => callback?.(metadata)));
+    const notifyOther = other => listeners.get(other)?.forEach(([callback, metadata]) => { callback([...data[other]]); metadata?.({ fromCache:false, hasPendingWrites:false }) });
+    let settingsDoc = ${JSON.stringify(userSettings)};
+    window.__fixtureSettings = () => settingsDoc;
+    const settings = {
+      get: () => settingsDoc,
+      set: updates => {
+        settingsDoc = { ...(settingsDoc || {}), ...updates };
+        listeners.get('userSettings')?.forEach(([callback, metadata]) => { callback(settingsDoc); metadata?.({ fromCache:false, hasPendingWrites:false }) });
+      }
+    };
+    export const userSettingsService = {
+      subscribeToSettings: (uid, callback, metadata) => { const pair = [callback, metadata]; if (!listeners.has('userSettings')) listeners.set('userSettings', new Set()); listeners.get('userSettings').add(pair); queueMicrotask(() => { if (listeners.get('userSettings').has(pair)) { callback(settingsDoc); metadata?.({ fromCache:false, hasPendingWrites:false }) } }); return () => listeners.get('userSettings').delete(pair) },
+      // setDoc(..., { merge: true }) merges nested maps (e.g. budgetAutoCopiedMonths) instead of replacing them.
+      updateSettings: async (uid, updates) => settings.set(Object.fromEntries(Object.entries(updates).map(([key, value]) => [key, value && typeof value === 'object' && !Array.isArray(value) ? { ...(settings.get()?.[key] || {}), ...value } : value])))
+    };
     function service(name, singular, plural) {
       const notify = (state = { fromCache:false, hasPendingWrites:false }) => listeners.get(name)?.forEach(([callback, metadata]) => { callback([...data[name]]); metadata?.(state) });
       const result = {
         ['subscribeTo'+plural]: (...args) => { const callback = args.find(value => typeof value === 'function'); const metadata = args[args.indexOf(callback)+1]; const pair = [callback,metadata]; if (!listeners.has(name)) listeners.set(name,new Set()); listeners.get(name).add(pair); queueMicrotask(() => { if(listeners.get(name).has(pair)) { callback([...data[name]]); metadata?.({ fromCache:false,hasPendingWrites:false }) } }); return () => listeners.get(name).delete(pair) },
         ['add'+singular]: async (value) => { await new Promise(resolve => setTimeout(resolve, 250)); if (${failSaves} || window.__failNextSave) { window.__failNextSave = false; throw new Error('Could not save. Please try again.') } const id='new-'+Date.now(); data[name].push({ ...value,id }); notify(); return id },
         ['update'+singular]: async (id,value) => { data[name]=data[name].map(entry => entry.id===id ? {...entry,...value} : entry); notify() },
-        ['delete'+singular]: async (id) => { data[name]=data[name].filter(entry=>entry.id!==id); notify() }
+        ['delete'+singular]: async (id) => { data[name]=data[name].filter(entry=>entry.id!==id); notify() },
+        ['restore'+singular]: async (record) => { data[name]=[...data[name].filter(entry=>entry.id!==record.id), { ...record }]; notify() }
       };
       if (name==='expenses') result.addExpenses=async values=>{ if (${failSaves}) throw new Error('Could not save. Please try again.'); values.forEach((value,i)=>data.expenses.push({...value,id:'split-'+Date.now()+'-'+i})); notify() };
-      if (name==='budgets') result.upsertBudget=async value=>{ data.budgets.push(value);notify() };
+      if (name==='budgets') {
+        result.upsertBudget=async value=>{ data.budgets.push(value);notify() };
+        result.getBudgetsForMonth=async (uid, monthKey)=>data.budgets.filter(entry=>entry.monthKey===monthKey);
+        result.getAllBudgets=async ()=>[...data.budgets];
+      }
+      if (name==='budgets') result.autoCopyBudgets=async ({ monthKey, budgets })=>{
+        const missing = budgets.filter(value => !data.budgets.some(entry => entry.monthKey===monthKey && entry.categoryId===value.categoryId));
+        missing.forEach(value => data.budgets.push({ ...value, monthKey, id:'budget-'+monthKey+'-'+value.categoryId }));
+        settings.set({ budgetAutoCopiedMonths: { ...(settings.get()?.budgetAutoCopiedMonths || {}), [monthKey]: true } });
+        notify();
+        return { copied: missing.length, skipped: budgets.length - missing.length };
+      };
+      if (name==='categories') result.seedStarterCategories=async (values)=>{
+        values.forEach(value => { if (!data.categories.some(entry => entry.id==='starter-'+value.key)) data.categories.push({ id:'starter-'+value.key, name:value.name, description:value.description, isStarter:true }) });
+        settings.set({ starterCategoriesSeededAt: new Date().toISOString() });
+        notify();
+        return { created: values.length };
+      };
+      if (name==='wallets') result.reconcileWallet=async ({ walletId, transfer, walletUpdates })=>{
+        let transferId = null;
+        if (transfer) { transferId='adjust-'+Date.now(); data.transfers.push({ ...transfer, id:transferId }); notifyOther('transfers') }
+        data.wallets = data.wallets.map(entry => entry.id===walletId ? { ...entry, ...walletUpdates } : entry);
+        notify();
+        return transferId;
+      };
+      if (name==='savings') {
+        const changeGoal = (id, delta) => { data.savings = data.savings.map(entry => entry.id===id ? { ...entry, currentAmount: Math.round((Number(entry.currentAmount||0)+delta)*100)/100 } : entry) };
+        result.fundSavingsFromWallet=async ({ savingsId, transfer, amount })=>{ const id='fund-'+Date.now(); data.transfers.push({ ...transfer, id }); changeGoal(savingsId, amount); notifyOther('transfers'); notify(); return id };
+        result.withdrawToWallet=async ({ savingsId, transfer, amount })=>{ const id='withdraw-'+Date.now(); data.transfers.push({ ...transfer, fromSavingsId:savingsId, id }); changeGoal(savingsId, -amount); notifyOther('transfers'); notify(); return id };
+        result.incrementSavings=async (id, amount)=>{ changeGoal(id, amount); notify() };
+        result.deleteSavings=async (id)=>{ data.savings=data.savings.filter(entry=>entry.id!==id); data.transfers=data.transfers.filter(entry=>entry.toSavingsId!==id && entry.fromSavingsId!==id); notifyOther('transfers'); notify() };
+        window.__changeGoal = changeGoal;
+      }
+      if (name==='transfers') {
+        const removeAndChange = (transferId, savingsId, delta) => { data.transfers=data.transfers.filter(entry=>entry.id!==transferId); if (savingsId) { window.__changeGoal?.(savingsId, delta); notifyOther('savings') } notify() };
+        result.deleteWalletToSavingsTransfer=async ({ transferId, savingsId, amount })=>removeAndChange(transferId, savingsId, -amount);
+        result.deleteSavingsWithdrawalTransfer=async ({ transferId, savingsId, amount })=>removeAndChange(transferId, savingsId, amount);
+        result.restoreSavingsLinkedTransfer=async ({ record, savingsId, savingsDelta })=>{ data.transfers=[...data.transfers.filter(entry=>entry.id!==record.id), { ...record }]; if (savingsId) { window.__changeGoal?.(savingsId, savingsDelta); notifyOther('savings') } notify(); return record.id };
+      }
       if (name==='netWorthSnapshots') result.upsertSnapshot=async value=>{
         window.__snapshotWrites.push(value);
         data.netWorthSnapshots = [{ ...value, id:'current-snapshot' }];

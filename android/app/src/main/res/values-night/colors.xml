@@ -1,23 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#A6D0B0</color>
-    <color name="colorPrimaryDark">#0B120D</color>
-    <color name="colorAccent">#D1A15F</color>
-    <color name="widget_surface">#111814</color>
-    <color name="widget_surface_alt">#18211C</color>
-    <color name="widget_border">#26332C</color>
-    <color name="widget_border_soft">#2E3B34</color>
-    <color name="widget_text_primary">#F1F5EF</color>
-    <color name="widget_text_secondary">#B3BDB5</color>
-    <color name="widget_text_muted">#9CA79F</color>
-    <color name="widget_text_on_accent">#F9FCF8</color>
-    <color name="widget_metric_subtle">#D7E6D9</color>
-    <color name="widget_accent_start">#1D5B34</color>
-    <color name="widget_accent_end">#287046</color>
-    <color name="widget_progress">#4D986A</color>
-    <color name="widget_progress_track">#2C3832</color>
-    <color name="widget_chart_track">#2C3832</color>
-    <color name="widget_promo_surface">#18211C</color>
-    <color name="widget_promo_border">#287046</color>
-    <color name="widget_promo_text">#F1F5EF</color>
+    <!-- Pitaka brand: teal (owner decision 2026-12-22). Mirrors the dark tokens in src/Redesign.css. -->
+    <color name="colorPrimary">#6ED3CF</color>
+    <color name="colorPrimaryDark">#0B1219</color>
+    <color name="colorAccent">#F0B65C</color>
+    <color name="widget_surface">#121C26</color>
+    <color name="widget_surface_alt">#182633</color>
+    <color name="widget_border">#36414A</color>
+    <color name="widget_border_soft">#2F3D4A</color>
+    <color name="widget_text_primary">#F3F7FA</color>
+    <color name="widget_text_secondary">#B4C1CC</color>
+    <color name="widget_text_muted">#91A2AF</color>
+    <color name="widget_text_on_accent">#FFFFFF</color>
+    <color name="widget_metric_subtle">#D8EEF0</color>
+    <!-- Accent text on dark widget surfaces: light teal so it stays readable (10:1+). -->
+    <color name="widget_accent_start">#8DE0DC</color>
+    <color name="widget_accent_end">#6ED3CF</color>
+    <!-- Metric pill / hero gradient stays a deep teal so white text keeps AA contrast. -->
+    <color name="widget_metric_start">#07515C</color>
+    <color name="widget_metric_end">#0B6673</color>
+    <color name="widget_progress">#6ED3CF</color>
+    <color name="widget_progress_track">#263646</color>
+    <color name="widget_chart_track">#263646</color>
+    <color name="widget_promo_surface">#182633</color>
+    <color name="widget_promo_border">#56A6AA</color>
+    <color name="widget_promo_text">#F3F7FA</color>
 </resources>

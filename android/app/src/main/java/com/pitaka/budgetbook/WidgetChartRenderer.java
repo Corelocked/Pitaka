@@ -63,7 +63,7 @@ public final class WidgetChartRenderer {
     }
 
     private static String fallbackColor(int index) {
-        String[] colors = {"#3F7B5D", "#D08B4C", "#7B8FC9", "#BE6A78", "#6F9D93"};
+        String[] colors = {"#1F808A", "#D08B4C", "#7B8FC9", "#BE6A78", "#6F9D93"};
         return colors[index % colors.length];
     }
 

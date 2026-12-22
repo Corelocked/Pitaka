@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { DEFAULT_CURRENCY, formatCurrency, formatCurrencySummary, getWalletCurrency, summarizeByCurrency } from '../utils/currency'
 import { parseLocalDate } from '../utils/date'
+import { buildTransactionFeed } from '../utils/transactions'
 
 const DashboardWidgets = registerPlugin('DashboardWidgets')
 
@@ -26,7 +27,7 @@ function buildChart(items = [], getName, getAmount, getCurrency, walletBalances 
   if (new Set(normalized.map((item) => item.currency)).size > 1) return { segments: [], total: 0 }
 
   const total = normalized.reduce((sum, item) => sum + item.amount, 0)
-  const palette = ['#3F7B5D', '#D08B4C', '#7B8FC9', '#BE6A78', '#6F9D93']
+  const palette = ['#0B6673', '#D08B4C', '#7B8FC9', '#BE6A78', '#6F9D93']
 
   return {
     segments: normalized.slice(0, 5).map((item, index) => ({
@@ -46,7 +47,7 @@ function formatMonthLabel(selectedMonth, selectedYear) {
   })
 }
 
-function buildTransactionRows({ filteredIncomes, filteredExpenses, transfers, selectedMonth, selectedYear, walletBalances }) {
+function buildTransactionRows({ filteredIncomes, filteredExpenses, transfers, selectedMonth, selectedYear, walletBalances, savings }) {
   const walletMap = new Map(walletBalances.map((wallet) => [wallet.id, wallet]))
   const getWalletName = (walletId) => walletMap.get(walletId)?.name || 'Unknown account'
 
@@ -65,20 +66,21 @@ function buildTransactionRows({ filteredIncomes, filteredExpenses, transfers, se
       value: `-${formatCurrency(expense.amount || 0, expense.currency || getWalletCurrency(walletMap.get(expense.walletId)) || DEFAULT_CURRENCY)}`,
       hint: `${expense.category || 'Uncategorized'} • ${getWalletName(expense.walletId)}`
     })),
-    ...transfers
-      .filter((transfer) => {
+    // Same titles and directions as Activity: withdrawals and balance updates are one-sided.
+    ...buildTransactionFeed({
+      transfers: transfers.filter((transfer) => {
         const date = parseLocalDate(transfer.date)
         return date && date.getMonth() === selectedMonth && date.getFullYear() === selectedYear
-      })
-      .map((transfer) => ({
-        id: `transfer-${transfer.id || transfer.date}-${transfer.amount}`,
-        date: transfer.date,
-        label: transfer.toSavingsId
-          ? `${getWalletName(transfer.fromWalletId)} to ${transfer.savingsGoalName || 'Savings'}`
-          : `${getWalletName(transfer.fromWalletId)} to ${getWalletName(transfer.toWalletId)}`,
-        value: formatCurrency(transfer.amount || 0, transfer.currency || getWalletCurrency(walletMap.get(transfer.fromWalletId)) || DEFAULT_CURRENCY),
-        hint: 'Transfer'
-      }))
+      }),
+      wallets: walletBalances,
+      savings
+    }).map((entry) => ({
+      id: `transfer-${entry.id || entry.date}-${entry.amount}`,
+      date: entry.date,
+      label: entry.title,
+      value: `${entry.direction === 'in' ? '+' : entry.direction === 'out' ? '-' : ''}${formatCurrency(entry.amount || 0, entry.currency)}`,
+      hint: entry.account
+    }))
   ]
     .sort((a, b) => (parseLocalDate(b.date)?.getTime() || 0) - (parseLocalDate(a.date)?.getTime() || 0))
     .slice(0, 3)
@@ -239,7 +241,8 @@ function buildSnapshot({
     transfers,
     selectedMonth,
     selectedYear,
-    walletBalances
+    walletBalances,
+    savings
   })
 
   return {

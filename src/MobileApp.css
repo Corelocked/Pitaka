@@ -4104,3 +4104,217 @@ body,
 }
 
 /* Dashboard card system */
+
+/* Error boundary fallback (screen and sheet level) */
+.error-boundary-card {
+  display: grid;
+  gap: 10px;
+  padding: 24px;
+  background: var(--card-background);
+  border-radius: var(--ui-radius, 12px);
+}
+
+.error-boundary-card h2 {
+  margin: 0;
+  font-family: 'Manrope', var(--font-family, sans-serif);
+  font-size: 1.1rem;
+  color: var(--text-primary);
+}
+
+.error-boundary-card p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.error-boundary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.error-boundary-actions .btn {
+  min-height: 44px;
+}
+
+/* Load/sync error banner: dismiss control */
+.app-error-banner .app-error-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.app-error-banner .app-error-dismiss {
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.app-error-banner .app-error-dismiss:focus-visible {
+  outline: 2px solid var(--focus-color, currentColor);
+  outline-offset: 2px;
+}
+
+/* Bottom sheet failed to render: centered fallback above the page */
+.sheet-error-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(27, 28, 28, 0.28);
+  backdrop-filter: blur(20px);
+}
+
+.sheet-error-card {
+  width: min(100%, 480px);
+  box-shadow: var(--shadow-lg);
+}
+
+@media (min-width: 700px) {
+  .sheet-error-backdrop {
+    align-items: center;
+  }
+}
+
+/* Inline "+ New category…" field in the expense form */
+.form .inline-create {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--primary-light);
+}
+
+.form .inline-create-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form .inline-create-row input {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 48px;
+}
+
+#root .form .inline-create-row .btn,
+#root .category-empty-offer-actions .btn,
+#root .wallet-reconcile-offer .btn {
+  min-height: 48px;
+  margin: 0;
+  padding: 10px 16px;
+}
+
+/* No categories yet: offer the starter set or a new one */
+.form .category-empty-offer,
+.wallet-reconcile-offer {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--surface-muted);
+}
+
+.form .category-empty-offer p,
+.wallet-reconcile-offer p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.category-empty-offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.category-starter-card {
+  display: grid;
+  gap: 12px;
+}
+
+.category-starter-card .card-subtitle {
+  margin: 0;
+}
+
+.category-starter-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.category-starter-list li {
+  padding: 6px 12px;
+  border-radius: 999px;
+  color: var(--text-accent);
+  background: var(--primary-light);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* Update balance (reconcile) and savings withdrawal sheets */
+.form .reconcile-current,
+.form .reconcile-difference {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: var(--ui-radius-sm);
+}
+
+.form .reconcile-current {
+  background: var(--primary-light);
+}
+
+.form .reconcile-difference {
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.form .reconcile-current span {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.form .reconcile-current strong,
+.form .reconcile-difference strong {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.form .reconcile-difference strong.amount-income {
+  color: var(--success-color);
+}
+
+.form .reconcile-current small,
+.form .reconcile-difference small {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+
+/* Account row actions: "Update balance" sits next to Edit and Delete */
+#root .mobile-app .table--wallets td.col-actions {
+  white-space: nowrap;
+}
+
+/* Phone cards: the longer "Update balance" takes its own row above Edit and Delete,
+   so it never clips with large text. */
+#root .table-wrapper--compact-mobile .table-mobile-field-value .wallet-reconcile-btn {
+  grid-column: 1 / -1;
+}

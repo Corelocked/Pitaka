@@ -6,13 +6,16 @@ import {
   ChartIcon,
   ChevronRightIcon
 } from './Icons'
+import { BudgetCarryForwardBanner } from './Dashboard'
+import './DashboardInsights.css'
 
 export default function PlanHub({
   onNavigate,
   onNewGoal,
-  categoryBudgets,
-  savings,
-  isPro
+  categoryBudgets = [],
+  savings = [],
+  isPro,
+  budgetCarryForward = null
 }) {
   const budgets = categoryBudgets.filter((budget) => budget.hasBudget)
   const alerts = budgets.filter((budget) =>
@@ -87,6 +90,7 @@ export default function PlanHub({
           <ChevronRightIcon size={20} />
         </button>
       )}
+      <BudgetCarryForwardBanner carryForward={budgetCarryForward} />
       <div className="plan-tools">
         {tools.slice(0, 2).map(({ view, title, description, detail, icon, pro }) => {
           const Icon = icon

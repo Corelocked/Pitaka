@@ -9,9 +9,11 @@ export default function AccountsScreen({
   walletBalances = [],
   walletBalanceSummary,
   creditCardSummaries = [],
+  walletLinkedCounts,
   onAddWallet,
   onEditWallet,
   onDeleteWallet,
+  onReconcileWallet,
   onBulkDelete
 }) {
   return (
@@ -29,7 +31,7 @@ export default function AccountsScreen({
         <div className="card-header">
           <div>
             <h3 className="card-title"><WalletIcon size={18} /> Your accounts</h3>
-            <p className="card-subtitle">Your balances at a glance. Open an account for details.</p>
+            <p className="card-subtitle">Your balances at a glance. If one is off, use Update balance to match your bank or wallet.</p>
           </div>
           <button onClick={onAddWallet} className="btn btn-primary">
             + Add account
@@ -37,8 +39,10 @@ export default function AccountsScreen({
         </div>
         <WalletsTable
           wallets={walletBalances}
+          linkedCounts={walletLinkedCounts}
           onEditWallet={onEditWallet}
           onDeleteWallet={onDeleteWallet}
+          onReconcileWallet={onReconcileWallet}
           selectable
           onBulkDelete={onBulkDelete}
         />

@@ -3,7 +3,28 @@ import DataTable from './DataTable'
 import { useConfirm } from '../contexts/useConfirm'
 import { formatCurrency, getWalletCurrency } from '../utils/currency'
 
-export default function WalletsTable({ wallets = [], balances = [], onEditWallet, onDeleteWallet, selectable = false, onBulkDelete }) {
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+// "Today", "Yesterday", "3 days ago", then "Dec 23" (with the year when it differs).
+function formatReconciledAt(iso, now = new Date()) {
+  const date = iso ? new Date(iso) : null
+  if (!date || Number.isNaN(date.getTime())) return ''
+  const startOf = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime()
+  const days = Math.round((startOf(now) - startOf(date)) / DAY_MS)
+  if (days <= 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  if (days < 7) return `${days} days ago`
+  return date.toLocaleDateString('en-PH', {
+    month: 'short',
+    day: 'numeric',
+    ...(date.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {})
+  })
+}
+
+// linkedCounts: { [walletId]: { transactions, schedules } } of records that keep an account from being deleted.
+export default function WalletsTable({ wallets = [], balances = [], linkedCounts = {}, onEditWallet, onDeleteWallet, onReconcileWallet, selectable = false, onBulkDelete }) {
   const confirm = useConfirm()
   const [error, setError] = useState('')
   const typeLabel = (wallet) => {
@@ -29,6 +50,7 @@ export default function WalletsTable({ wallets = [], balances = [], onEditWallet
   const data = wallets.map(w => ({ ...w, balance: (balances.find(b => b.id === w.id)?.balance) ?? w.balance ?? 0 }))
   const hasCreditAccounts = data.some(wallet => wallet.accountType === 'credit')
   const hasMultipleCurrencies = new Set(data.map(getWalletCurrency)).size > 1
+  const hasReconciled = data.some((wallet) => Boolean(wallet.lastReconciledAt))
 
   const columns = [
     { key: 'name', header: 'Name', className: 'col-name', render: r => r.name, sortable: true },
@@ -60,12 +82,48 @@ export default function WalletsTable({ wallets = [], balances = [], onEditWallet
       sortValue: r => creditMetrics(r).utilization
     }] : []),
     { key: 'balance', header: 'Balance', className: 'col-balance', width: '140px', render: r => formatCurrency(r.balance || 0, getWalletCurrency(r)), sortable: true, mobileSummary: true },
-    { key: 'actions', header: 'Actions', className: 'col-actions actions', width: '128px', render: r => (
+    ...(hasReconciled ? [{
+      key: 'lastReconciledAt',
+      header: 'Last updated',
+      className: 'col-reconciled',
+      width: '130px',
+      render: r => (r.lastReconciledAt ? formatReconciledAt(r.lastReconciledAt) : '—'),
+      sortable: true,
+      sortValue: r => r.lastReconciledAt || ''
+    }] : []),
+    { key: 'actions', header: 'Actions', className: 'col-actions actions', width: onReconcileWallet ? '260px' : '128px', render: r => (
       <>
+        {/* Optimistic "temp-" rows can't be reconciled until the server confirms them. */}
+        {onReconcileWallet && !String(r.id).startsWith('temp-') && (
+          <button
+            type="button"
+            className="edit-btn wallet-reconcile-btn"
+            title="Update balance"
+            aria-label={`Update balance of ${r.name}`}
+            onClick={() => onReconcileWallet(r)}
+          >
+            Update balance
+          </button>
+        )}
         <button className="edit-btn" title="Edit" aria-label={`Edit ${r.name}`} onClick={() => { onEditWallet && onEditWallet(r) }}>Edit</button>
         <button className="delete-btn" title="Delete" aria-label={`Delete ${r.name}`} onClick={async () => {
-          if (!await confirm({ title: 'Delete account?', description: `Remove "${r.name}"? This cannot be undone. Accounts with linked records must be kept to preserve your history.`, confirmText: 'Delete account' })) return
           setError('')
+          const { transactions = 0, schedules = 0 } = linkedCounts[r.id] || {}
+          if (transactions > 0 || schedules > 0) {
+            // Linked accounts can't be deleted: say so up front instead of failing after "Delete?".
+            const linked = [
+              transactions > 0 ? plural(transactions, 'transaction') : '',
+              schedules > 0 ? (schedules === 1 ? '1 bill or schedule' : `${schedules} bills or schedules`) : ''
+            ].filter(Boolean).join(' and ')
+            if (await confirm({
+              title: `Can't delete ${r.name}`,
+              description: `${r.name} has ${linked} and can't be deleted. Edit it instead?`,
+              confirmText: 'Edit',
+              cancelText: 'Cancel'
+            })) onEditWallet?.(r)
+            return
+          }
+          if (!await confirm({ title: 'Delete account?', description: `Remove "${r.name}"? This cannot be undone.`, confirmText: 'Delete account' })) return
           try { await onDeleteWallet?.(r.id) } catch (err) { setError(err.message || 'Could not delete this account.') }
         }}>Delete</button>
       </>

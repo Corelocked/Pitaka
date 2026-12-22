@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import './Form.css'
+import FormError from './FormError'
 import { DEFAULT_CURRENCY, formatCurrency, getWalletCurrency } from '../utils/currency'
-import { getLocalDateInputValue } from '../utils/date'
+import { getLocalDateInputValue, parseLocalDate } from '../utils/date'
+import { INTERVAL_OPTIONS, getOccurrencesBetween } from '../utils/recurring'
 
-const INTERVAL_OPTIONS = [
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'monthly', label: 'Monthly' },
-  { value: 'yearly', label: 'Yearly' },
-  { value: 'custom', label: 'Custom' }
-]
+const formatPreviewDate = (dateKey) => parseLocalDate(dateKey)?.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) || dateKey
+
+// Next few dates the schedule will charge on, counted from today or the start date (whichever is later).
+function getSchedulePreview(schedule) {
+  const today = getLocalDateInputValue()
+  const from = schedule.startDate && schedule.startDate > today ? schedule.startDate : today
+  const until = getLocalDateInputValue(new Date(new Date().getFullYear() + 2, 0, 1))
+  return getOccurrencesBetween(schedule, from, until, { max: 3 }).map(formatPreviewDate)
+}
 
 export default function SubscriptionForm({
   onAddSubscription,
@@ -50,6 +55,13 @@ export default function SubscriptionForm({
 
   const activeCurrency = selectedWallet ? getWalletCurrency(selectedWallet) : (editingSubscription?.currency || DEFAULT_CURRENCY)
 
+  const customDaysValid = intervalType !== 'custom' || (Number.isInteger(Number(customIntervalDays)) && Number(customIntervalDays) >= 1)
+  const schedulePreview = useMemo(() => (
+    startDate && customDaysValid
+      ? getSchedulePreview({ intervalType, startDate, customIntervalDays: intervalType === 'custom' ? Number(customIntervalDays) : null })
+      : []
+  ), [customDaysValid, customIntervalDays, intervalType, startDate])
+
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const handleSubmit = async (event) => {
@@ -58,6 +70,10 @@ export default function SubscriptionForm({
 
     if (!name.trim() || !walletId || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !startDate) {
       setError('Enter a subscription name, account, start date, and an amount greater than zero.')
+      return
+    }
+    if (!customDaysValid) {
+      setError('Enter a whole number of days (1 or more) for the custom interval.')
       return
     }
 
@@ -89,7 +105,7 @@ export default function SubscriptionForm({
 
   return (
     <form onSubmit={handleSubmit} className="form">
-      {error && <p className="form-error" role="alert">{error}</p>}
+      <FormError id="subscription-form-error" message={error} />
       <div className="form-group">
         <label htmlFor="subscription-name">Subscription Name</label>
         <input
@@ -138,7 +154,7 @@ export default function SubscriptionForm({
       </div>
 
       <div className="form-group">
-        <label htmlFor="subscription-date">First Charge Date</label>
+        <label htmlFor="subscription-date">{intervalType === 'semimonthly' ? 'Start date' : 'First Charge Date'}</label>
         <input
           id="subscription-date"
           type="date"
@@ -154,12 +170,18 @@ export default function SubscriptionForm({
           id="subscription-interval"
           value={intervalType}
           onChange={(event) => setIntervalType(event.target.value)}
+          aria-describedby="subscription-interval-hint"
           required
         >
           {INTERVAL_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>{option.label}</option>
           ))}
         </select>
+        <small id="subscription-interval-hint">
+          {intervalType === 'semimonthly' ? 'Charged on the 15th and the last day of each month. ' : ''}
+          {intervalType === 'biweekly' ? 'Charged every 14 days from the start date. ' : ''}
+          {schedulePreview.length ? `Next: ${schedulePreview.join(', ')}` : ''}
+        </small>
       </div>
 
       {intervalType === 'custom' && (
@@ -170,6 +192,7 @@ export default function SubscriptionForm({
             type="number"
             min="1"
             step="1"
+            inputMode="numeric"
             value={customIntervalDays}
             onChange={(event) => setCustomIntervalDays(event.target.value)}
             required

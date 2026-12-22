@@ -1435,6 +1435,20 @@ body .mobile-app .card {
 }
 #root
   .mobile-app
+  .form > button[type='submit']:is(.btn.danger, .btn-danger),
+body[data-theme='dark']
+  #root
+  .mobile-app
+  button:is(.btn.danger, .btn-danger, .savings-delete-btn) {
+  --control-background: var(--danger-light);
+  --control-foreground: var(--danger-color);
+  --control-border: var(--danger-color);
+  background: var(--danger-light);
+  color: var(--danger-color);
+  border-color: var(--danger-color);
+}
+#root
+  .mobile-app
   button:is(
     .btn,
     .btn-submit,
@@ -2527,7 +2541,7 @@ body .mobile-app .card {
   fill: var(--primary-color);
 }
 
-/* Plan screen: balanced 3-column secondary row & tonal badge pill */
+/* Plan screen: unified 2-column grid for aligned columns & tonal badge pill */
 #root .mobile-app .plan-tools-secondary {
   grid-column: 1 / -1;
   display: grid;
@@ -2535,17 +2549,24 @@ body .mobile-app .card {
 }
 @media (min-width: 1024px) {
   #root .mobile-app .plan-tools-secondary {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 #root .mobile-app .plan-section-title {
   margin-top: 20px;
 }
+#root .mobile-app .plan-tool {
+  align-items: flex-start;
+}
+#root .mobile-app .plan-tool > svg {
+  align-self: flex-start;
+  margin-top: 3px;
+}
 #root .mobile-app .plan-tool-copy {
   gap: 6px;
 }
 #root .mobile-app .plan-tool-copy > span {
-  max-width: 38ch;
+  max-width: 46ch;
 }
 #root .mobile-app .plan-tool-copy small {
   display: inline-flex;
@@ -2749,17 +2770,25 @@ body .mobile-app .card {
 }
 #root .mobile-app .settings-link {
   border-bottom-color: color-mix(in srgb, var(--border-color) 35%, transparent);
-  border-radius: 12px;
-  padding-inline: 12px;
-  margin-inline: -12px;
-  transition: background-color 120ms ease;
+  border-radius: 0;
+  padding-inline: 0;
+  margin-inline: 0;
+  transition: color 120ms ease, background-color 120ms ease;
 }
 #root .mobile-app .settings-link:hover {
-  background: var(--surface-muted);
+  background: transparent;
+  color: var(--text-accent);
+}
+#root .mobile-app .settings-link.is-danger:hover {
+  color: var(--danger-color);
 }
 @media (min-width: 1024px) {
-  #root .mobile-app :is(.settings-profile, .settings-links, .settings-preferences, .settings-data) {
-    max-width: 760px;
+  #root .mobile-app .settings-workspace > * {
+    width: 100%;
+    max-width: 840px;
+  }
+  #root .mobile-app .settings-workspace :is(.settings-profile, .settings-links, .settings-preferences, .settings-data, .page-hero-card) {
+    max-width: 840px;
   }
 }
 
@@ -3198,10 +3227,15 @@ body[data-theme='dark'] #root .desktop-sidebar .sidebar-plan-badge.basic {
 
 /* Full-width Savings primary CTA on narrow phones, matching Accounts */
 @media (max-width: 767px) {
+  #root .mobile-app .savings-overview-card > .card-header > .savings-actions,
   #root .mobile-app .card-header > .savings-actions {
+    display: flex;
+    grid-template-columns: minmax(0, 1fr);
     flex: 1 0 100%;
     width: 100%;
+    margin-left: 0;
   }
+  #root .mobile-app .savings-overview-card > .card-header > .savings-actions > .btn,
   #root .mobile-app .card-header > .savings-actions > .btn {
     width: 100%;
   }
@@ -3216,6 +3250,110 @@ body[data-theme='dark'] #root .desktop-sidebar .sidebar-plan-badge.basic {
   #root .mobile-app .header-actions .icon-btn {
     flex: 0 0 36px;
     min-width: 36px;
+  }
+}
+
+/* ==========================================================================
+   Layout & Alignment Unification Across All Screens
+   ========================================================================== */
+
+/* Prevent programmatic heading focus on view change from drawing a focus box */
+#root .mobile-app .mobile-header h1:focus {
+  outline: none;
+}
+
+/* Unify all plan status badges across sidebar, Pro, and Android App screens */
+body[data-theme='light'] #root .mobile-app .sidebar-plan-badge.pro,
+body[data-theme='dark'] #root .mobile-app .sidebar-plan-badge.pro {
+  background: var(--primary-light);
+  color: var(--text-accent);
+  border: 0;
+}
+body[data-theme='light'] #root .mobile-app .sidebar-plan-badge.basic,
+body[data-theme='dark'] #root .mobile-app .sidebar-plan-badge.basic {
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  border: 0;
+}
+@media (max-width: 767px) {
+  #root .mobile-app .page-hero-card .card-header > .sidebar-plan-badge {
+    margin-left: 0;
+  }
+}
+
+/* DataTable: align text column headers left to match cells & breathe around numbers */
+#root .mobile-app .table th {
+  text-align: left;
+}
+#root .mobile-app .table :is(th, td).col-select {
+  text-align: center;
+}
+#root .mobile-app .table :is(th, td).amount {
+  padding-right: 24px;
+}
+#root .mobile-app .table :is(th, td).amount + :is(th, td) {
+  padding-left: 20px;
+}
+
+/* Pitaka Pro: clean column separation and vertical rhythm */
+#root .mobile-app .plan-comparison-card {
+  margin-top: 28px;
+}
+#root .mobile-app .plan-comparison-grid {
+  gap: 28px 48px;
+}
+#root .mobile-app .plan-tier-header {
+  gap: 12px;
+  align-items: baseline;
+}
+#root .mobile-app .pro-purchase-card {
+  margin-top: 32px;
+  gap: 24px 48px;
+}
+#root .mobile-app .pro-purchase-meta {
+  gap: 18px;
+  align-content: start;
+}
+
+/* Android App: single aligned column with left-aligned actions */
+#root .mobile-app .android-app-feature-grid {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 680px;
+}
+#root .mobile-app .android-app-actions {
+  justify-content: flex-start;
+  margin-top: 24px;
+}
+#root .mobile-app .android-app-actions .btn {
+  min-width: 180px;
+}
+
+/* Privacy: balanced 2x2 grid (no 3+1 orphan) and styled policy link */
+@media (min-width: 768px) {
+  #root .mobile-app .privacy-points-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 40px;
+  }
+}
+#root .mobile-app .privacy-policy-link {
+  margin: 24px 0 0;
+}
+#root .mobile-app .privacy-policy-link a {
+  color: var(--text-accent);
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+
+/* Investments: clean single-line desktop row alignment */
+@media (min-width: 768px) {
+  #root .mobile-app .investment-row {
+    grid-template-columns: 42px minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 12px 20px;
+  }
+  #root .mobile-app .investment-actions {
+    grid-column: auto;
+    flex-wrap: nowrap;
   }
 }
 

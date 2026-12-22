@@ -108,10 +108,14 @@ export default function DataTable({
   // Pagination
   const [pageSize, setPageSize] = useState(defaultPageSize)
   const [page, setPage] = useState(0)
-  // Reset page to 0 whenever data changes (e.g., after edit/delete)
-  useEffect(() => { setPage(0) }, [data, searchTerm])
-  useEffect(() => setPage(0), [sortedData, pageSize])
+  // Back to the first page only when the view changes (search, sort or page size);
+  // data updates (edits, deletes, records added elsewhere) keep the current page.
+  useEffect(() => { setPage(0) }, [searchTerm, sortBy, sortDir, pageSize])
   const pageCount = Math.max(1, Math.ceil(sortedData.length / pageSize))
+  // Clamp when rows disappear so the current page never ends up past the last one.
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount - 1))
+  }, [pageCount])
   const pageData = useMemo(() => {
     const start = page * pageSize
     return sortedData.slice(start, start + pageSize)
@@ -227,6 +231,7 @@ export default function DataTable({
   const confirmDelete = async () => {
     setConfirmOpen(false)
     setMutationError('')
+    setToastOpen(false)
     if (onBulkDelete) {
       try {
         await onBulkDelete(pendingDeleteRows)
@@ -324,9 +329,9 @@ export default function DataTable({
         />
       </div>
 
-      {selectable && selected.size > 0 && (
+      {selectable && selectedRows.length > 0 && (
         <div className="table-bulk-toolbar">
-          <div>{selected.size} selected</div>
+          <div>{selectedRows.length} selected</div>
           <div style={{display:'flex', gap:8}}>
             <button type="button" onClick={() => handleBulkExport(selectedRows)} className="btn">Export</button>
             <button type="button" onClick={() => handleBulkDelete(selectedRows)} className="btn danger">Delete</button>

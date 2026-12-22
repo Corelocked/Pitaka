@@ -12,6 +12,7 @@ export const ACCOUNT_COLLECTIONS = [
   'recurringIncomes',
   'budgets',
   'netWorthSnapshots',
+  'userSettings',
   'billingSessions',
   'playPurchases'
 ]

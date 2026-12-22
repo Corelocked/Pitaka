@@ -5,6 +5,76 @@ import { parseMoneyCsv } from '../utils/excelUtils'
 import { runCsvImport } from '../utils/importBackup'
 import { reportAppError } from '../utils/errorReporting'
 
+const normName = (value) => String(value ?? '').trim().toLowerCase()
+
+function toDateKey(year, month, day) {
+  const date = new Date(year, month - 1, day)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null
+  return getLocalDateInputValue(date)
+}
+
+const YEAR_FIRST_RE = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/
+const DAY_MONTH_RE = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?:[T\s].*)?$/
+const MONTH_DAY_YEAR_RE = /^([a-z]+)\.?[\s-]+(\d{1,2})(?:st|nd|rd|th)?,?[\s-]+(\d{4})(?:[T\s].*)?$/i
+const DAY_MONTH_YEAR_RE = /^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([a-z]+)\.?,?[\s-]+(\d{4})(?:[T\s].*)?$/i
+const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+
+// Returns 1-12 for a full or abbreviated (3+ letters, or "sept") English month name, otherwise null.
+function monthFromName(name) {
+  const lower = String(name).toLowerCase()
+  if (lower === 'sept') return 9
+  if (lower.length < 3) return null
+  const index = MONTH_NAMES.findIndex((month) => month.startsWith(lower))
+  return index === -1 ? null : index + 1
+}
+
+// Picks one order for ambiguous dd/mm vs mm/dd values in a file. Defaults to DD/MM (PH convention)
+// unless the file only ever shows a day in the second position (e.g. 12/22/2026).
+function detectDayMonthOrder(values) {
+  let sawDayFirst = false
+  let sawMonthFirst = false
+  values.forEach((value) => {
+    const match = DAY_MONTH_RE.exec(String(value ?? '').trim())
+    if (!match) return
+    if (Number(match[1]) > 12) sawDayFirst = true
+    if (Number(match[2]) > 12) sawMonthFirst = true
+  })
+  return sawMonthFirst && !sawDayFirst ? 'mdy' : 'dmy'
+}
+
+// Normalises a CSV date cell to YYYY-MM-DD, or returns null when it can't be read.
+function normalizeImportDate(value, dayMonthOrder = 'dmy') {
+  const raw = String(value ?? '').trim()
+  if (!raw) return null
+
+  let match = YEAR_FIRST_RE.exec(raw)
+  if (match) return toDateKey(Number(match[1]), Number(match[2]), Number(match[3]))
+
+  match = DAY_MONTH_RE.exec(raw)
+  if (match) {
+    const first = Number(match[1])
+    const second = Number(match[2])
+    const year = match[3].length === 2 ? 2000 + Number(match[3]) : Number(match[3])
+    const monthFirst = second > 12 || (first <= 12 && dayMonthOrder === 'mdy')
+    return monthFirst ? toDateKey(year, first, second) : toDateKey(year, second, first)
+  }
+
+  // Month-name formats such as "Dec 22, 2026" or "22 Dec 2026"; the year must be explicit.
+  match = MONTH_DAY_YEAR_RE.exec(raw)
+  if (match) {
+    const month = monthFromName(match[1])
+    return month ? toDateKey(Number(match[3]), month, Number(match[2])) : null
+  }
+
+  match = DAY_MONTH_YEAR_RE.exec(raw)
+  if (match) {
+    const month = monthFromName(match[2])
+    return month ? toDateKey(Number(match[3]), month, Number(match[1])) : null
+  }
+
+  return null
+}
+
 export default function ImportWizardSheet({
   sheetState,
   onChangeSheet,
@@ -107,9 +177,13 @@ export default function ImportWizardSheet({
               (importMappingType === 'transfers' && (!importColumnMapping.fromWalletName || !importColumnMapping.toWalletName))
             }
             onClick={() => {
+              const dayMonthOrder = detectDayMonthOrder(rows.map((row) => getCell(row, importColumnMapping.date)))
+              const walletNames = new Set((existing?.wallets || []).map((wallet) => normName(wallet.name)))
+              const skipped = { invalidDate: 0, unmatchedAccount: 0, incomplete: 0 }
               const mappedRows = rows.map((row) => {
+                const rawDate = getCell(row, importColumnMapping.date)
                 const common = {
-                  date: getCell(row, importColumnMapping.date) || getLocalDateInputValue(),
+                  date: rawDate ? normalizeImportDate(rawDate, dayMonthOrder) : getLocalDateInputValue(),
                   amount: Math.abs(parseMoneyCsv(getCell(row, importColumnMapping.amount))),
                   notes: getCell(row, importColumnMapping.notes)
                 }
@@ -136,14 +210,21 @@ export default function ImportWizardSheet({
                   category: getCell(row, importColumnMapping.category),
                   walletName: getCell(row, importColumnMapping.walletName)
                 }
-              }).filter((row) => (
-                row.amount > 0 &&
-                (
-                  row.description ||
-                  row.source ||
-                  (row.fromWalletName && row.toWalletName)
-                )
-              ))
+              }).filter((row) => {
+                if (!(row.amount > 0 && (row.description || row.source || (row.fromWalletName && row.toWalletName)))) {
+                  skipped.incomplete++
+                  return false
+                }
+                if (!row.date) {
+                  skipped.invalidDate++
+                  return false
+                }
+                if (importMappingType === 'transfers' && (!walletNames.has(normName(row.fromWalletName)) || !walletNames.has(normName(row.toWalletName)))) {
+                  skipped.unmatchedAccount++
+                  return false
+                }
+                return true
+              })
 
               onChangeSheet({
                 type: 'importData',
@@ -153,7 +234,8 @@ export default function ImportWizardSheet({
                   transfers: importMappingType === 'transfers' ? mappedRows : [],
                   investments: [],
                   wallets: [],
-                  categories: []
+                  categories: [],
+                  skipped
                 }
               })
             }}
@@ -166,6 +248,14 @@ export default function ImportWizardSheet({
   }
 
   if (sheetState?.type === 'importData') {
+    const skipped = sheetState.data.skipped || {}
+    const invalidCount = (skipped.invalidDate || 0) + (skipped.unmatchedAccount || 0) + (skipped.incomplete || 0)
+    const invalidReasons = [
+      skipped.invalidDate ? `${skipped.invalidDate} with an unreadable date` : '',
+      skipped.unmatchedAccount ? `${skipped.unmatchedAccount} with a From/To account that doesn't match an existing account` : '',
+      skipped.incomplete ? `${skipped.incomplete} missing an amount or description` : ''
+    ].filter(Boolean)
+
     return (
       <div className="form-container">
         <h3 className="card-title"><UploadIcon size={18} /> Import Data</h3>
@@ -207,7 +297,18 @@ export default function ImportWizardSheet({
               <span>Investments:</span>
               <strong>{sheetState.data.investments?.length || 0}</strong>
             </div>
+            {invalidCount > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>Skipped invalid rows:</span>
+                <strong>{invalidCount}</strong>
+              </div>
+            )}
           </div>
+          {invalidCount > 0 && (
+            <p role="status" style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginTop: '12px' }}>
+              {invalidCount} row{invalidCount === 1 ? '' : 's'} will not be imported: {invalidReasons.join('; ')}.
+            </p>
+          )}
           <div style={{
             marginTop: '16px',
             padding: '12px',
@@ -243,6 +344,7 @@ export default function ImportWizardSheet({
                   successCount: importedCount,
                   skippedCount: duplicateCount,
                   errorCount: errors.length,
+                  invalidCount,
                   importedRows: createdRows
                 })
               } catch (err) {
@@ -287,6 +389,12 @@ export default function ImportWizardSheet({
             <span>Skipped duplicates</span>
             <strong>{sheetState.skippedCount}</strong>
           </div>
+          {sheetState.invalidCount > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span>Skipped invalid rows</span>
+              <strong>{sheetState.invalidCount}</strong>
+            </div>
+          )}
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span>Failed</span>
             <strong>{sheetState.errorCount}</strong>

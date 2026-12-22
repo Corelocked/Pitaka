@@ -74,3 +74,43 @@ export function computeWalletBalances(wallets = [], { incomes = [], expenses = [
     }
   })
 }
+
+/**
+ * Difference between a wallet's computed balance and the balance the user reports
+ * ("Update balance"). Cents-accurate. Returns null when actualBalance is not a number.
+ * direction: 'in' (add money, toWalletId) | 'out' (remove money, fromWalletId) | null (no change)
+ */
+export function getBalanceAdjustment(wallet, actualBalance, ledger = {}) {
+  if (actualBalance === '' || actualBalance === null || actualBalance === undefined) return null
+  const actual = Number(actualBalance)
+  if (!Number.isFinite(actual)) return null
+
+  const currentCents = toCents(computeWalletBalance(wallet, ledger)) || 0
+  const actualCents = Math.round(actual * 100) || 0
+  const differenceCents = (actualCents - currentCents) || 0
+  return {
+    currentBalance: fromCents(currentCents),
+    actualBalance: fromCents(actualCents),
+    difference: fromCents(differenceCents),
+    amount: fromCents(Math.abs(differenceCents)),
+    direction: differenceCents > 0 ? 'in' : differenceCents < 0 ? 'out' : null
+  }
+}
+
+// True when a savings goal still holds at least `amount` (cents-accurate). Removing a
+// contribution or withdrawing more than this would make the goal negative (rules reject it).
+export function goalCanCover(currentAmount, amount) {
+  return toCents(amount) <= toCents(currentAmount)
+}
+
+/**
+ * "Repeat budgets monthly": what to do for the opened month.
+ * 'copy' → no budgets and never marked: copy last month's once (marks the month).
+ * 'mark' → has budgets but no marker: record the marker so deleting them all later
+ *          never copies last month's budgets back.
+ * null   → nothing (repeat off, not the current month, or already marked).
+ */
+export function getBudgetAutoCopyAction({ repeatBudgets, isCurrentMonth, monthMarked, budgetCount }) {
+  if (!repeatBudgets || !isCurrentMonth || monthMarked) return null
+  return budgetCount > 0 ? 'mark' : 'copy'
+}

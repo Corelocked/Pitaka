@@ -33,7 +33,7 @@ export function AndroidAppScreen({ isPro, onNavigate }) {
           <div className="sidebar-plan-badge basic">Free download</div>
         </div>
 
-        <div className="plan-comparison-grid" style={{ marginTop: '1rem' }}>
+        <div className="plan-comparison-grid android-app-feature-grid" style={{ marginTop: '1rem' }}>
           <div className="plan-tier-card is-active">
             <div className="plan-tier-header">
               <span className="plan-tier-name">What you get</span>
@@ -89,7 +89,7 @@ export function PrivacyScreen() {
 
       <div className="card page-hero-card">
         <h3 className="card-title"><SettingsIcon size={18} /> Data Handling</h3>
-        <div className="layout-preference-list">
+        <div className="layout-preference-list privacy-points-grid">
           <div className="layout-preference-card active">
             <div className="layout-preference-top">
               <span className="layout-preference-name">Your records stay in your account</span>
@@ -115,7 +115,7 @@ export function PrivacyScreen() {
             <div className="layout-preference-description">You can download a copy of your records from More. Keep these files private: they contain your financial information.</div>
           </div>
         </div>
-        <p><a href="https://pitaka-sigma.vercel.app/privacy-policy.html" target="_blank" rel="noreferrer">Read the full Privacy Policy</a></p>
+        <p className="privacy-policy-link"><a href="https://pitaka-sigma.vercel.app/privacy-policy.html" target="_blank" rel="noreferrer">Read the full Privacy Policy</a></p>
       </div>
     </div>
   )

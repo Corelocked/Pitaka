@@ -1,36 +1,64 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { TransferIcon } from './Icons'
 import './Form.css'
+import FormError from './FormError'
 import { formatCurrency, getWalletCurrency } from '../utils/currency'
 import { getLocalDateInputValue } from '../utils/date'
 
-function TransferForm({ onAddTransfer, editingTransfer = null, onUpdateTransfer, onCancelEdit, wallets = [] }) {
-  const [fromWalletId, setFromWalletId] = useState('')
-  const [toWalletId, setToWalletId] = useState('')
-  const [amount, setAmount] = useState('')
-  const [date, setDate] = useState(getLocalDateInputValue())
-  const [notes, setNotes] = useState('')
+function buildInitialValues(editingTransfer, wallets) {
+  if (editingTransfer) {
+    return {
+      fromWalletId: editingTransfer.fromWalletId || '',
+      toWalletId: editingTransfer.toWalletId || '',
+      amount: editingTransfer.amount != null ? String(editingTransfer.amount) : '',
+      date: editingTransfer.date || getLocalDateInputValue(),
+      notes: editingTransfer.notes || ''
+    }
+  }
+  const hasPair = wallets && wallets.length >= 2
+  return {
+    fromWalletId: hasPair ? wallets[0].id : '',
+    toWalletId: hasPair ? wallets[1].id : '',
+    amount: '',
+    date: getLocalDateInputValue(),
+    notes: ''
+  }
+}
+
+const DIRTY_FIELDS = ['fromWalletId', 'toWalletId', 'amount', 'date', 'notes']
+
+function TransferForm({ onAddTransfer, editingTransfer = null, onUpdateTransfer, onCancelEdit, wallets = [], onDirtyChange }) {
+  const [baseline, setBaseline] = useState(() => buildInitialValues(editingTransfer, wallets))
+  const [fromWalletId, setFromWalletId] = useState(baseline.fromWalletId)
+  const [toWalletId, setToWalletId] = useState(baseline.toWalletId)
+  const [amount, setAmount] = useState(baseline.amount)
+  const [date, setDate] = useState(baseline.date)
+  const [notes, setNotes] = useState(baseline.notes)
   const [error, setError] = useState('')
+  const [errorField, setErrorField] = useState(null)
   const [saving, setSaving] = useState(false)
+  const amountRef = useRef(null)
 
   const fromWallet = wallets.find((wallet) => wallet.id === fromWalletId)
   const toWallet = wallets.find((wallet) => wallet.id === toWalletId)
   const transferCurrency = fromWallet ? getWalletCurrency(fromWallet) : (editingTransfer?.currency || null)
   const numericAmount = parseFloat(amount) || 0
 
+  // Accounts can load after the sheet opens: pick a default pair once they do.
   useEffect(() => {
-    if (editingTransfer) {
-      setFromWalletId(editingTransfer.fromWalletId || '')
-      setToWalletId(editingTransfer.toWalletId || '')
-      setAmount(editingTransfer.amount != null ? String(editingTransfer.amount) : '')
-      setDate(editingTransfer.date || getLocalDateInputValue())
-      setNotes(editingTransfer.notes || '')
-      setError('')
-    } else if (wallets && wallets.length >= 2 && !fromWalletId) {
-      setFromWalletId(wallets[0].id)
-      setToWalletId(wallets[1].id)
-    }
+    if (editingTransfer || fromWalletId || !wallets || wallets.length < 2) return
+    const next = buildInitialValues(null, wallets)
+    setFromWalletId(next.fromWalletId)
+    setToWalletId(next.toWalletId)
+    setBaseline((current) => ({ ...current, fromWalletId: next.fromWalletId, toWalletId: next.toWalletId }))
   }, [editingTransfer, wallets, fromWalletId])
+
+  const values = { fromWalletId, toWalletId, amount, date, notes }
+  const isDirty = DIRTY_FIELDS.some((field) => values[field] !== baseline[field])
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty)
+  }, [isDirty, onDirtyChange])
 
   const isOverdraft = Boolean(
     fromWallet &&
@@ -49,6 +77,7 @@ function TransferForm({ onAddTransfer, editingTransfer = null, onUpdateTransfer,
     e.preventDefault()
     if (saving) return
     setError('')
+    setErrorField(null)
 
     if (!fromWalletId || !toWalletId) {
       setError('Please select both source and destination accounts')
@@ -60,8 +89,10 @@ function TransferForm({ onAddTransfer, editingTransfer = null, onUpdateTransfer,
       return
     }
 
-    if (!amount || parseFloat(amount) <= 0) {
+    if (!amount || !(parseFloat(amount) > 0)) {
       setError('Please enter a valid amount')
+      setErrorField('amount')
+      amountRef.current?.focus()
       return
     }
 
@@ -116,7 +147,7 @@ function TransferForm({ onAddTransfer, editingTransfer = null, onUpdateTransfer,
     <div className="form-container">
       <h3 className="card-title"><TransferIcon size={18} /> {editingTransfer ? 'Edit Transfer' : 'Transfer Money'}</h3>
       <form onSubmit={handleSubmit} className="form">
-        {error && <p className="form-error" role="alert">{error}</p>}
+        <FormError id="transfer-form-error" message={errorField ? '' : error} />
 
         <div className="form-group">
           <label className="form-label" htmlFor="transfer-field-1">From account</label>
@@ -174,15 +205,26 @@ function TransferForm({ onAddTransfer, editingTransfer = null, onUpdateTransfer,
         <div className="form-group">
           <label className="form-label" htmlFor="transfer-field-3">Amount{transferCurrency ? ` (${transferCurrency})` : ''}</label>
           <input id="transfer-field-3"
+            ref={amountRef}
             type="number"
             step="0.01"
             min="0.01"
+            inputMode="decimal"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => {
+              setAmount(e.target.value)
+              if (errorField === 'amount') {
+                setError('')
+                setErrorField(null)
+              }
+            }}
             className="form-input"
             placeholder="0.00"
             required
+            aria-invalid={errorField === 'amount' || undefined}
+            aria-describedby={errorField === 'amount' ? 'transfer-amount-error' : undefined}
           />
+          <FormError id="transfer-amount-error" message={errorField === 'amount' ? error : ''} focusOnShow={false} />
           {isOverdraft && (
             <small className="form-warning" role="status">
               This exceeds {fromWallet.name}’s current balance ({formatCurrency(fromWallet.balance || 0, transferCurrency)}).

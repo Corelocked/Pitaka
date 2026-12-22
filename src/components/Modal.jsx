@@ -5,28 +5,32 @@ import './Modal.css'
 
 export default function Modal({ open, title, description, children, onConfirm, onCancel, confirmText = 'Confirm', cancelText = 'Cancel' }) {
   const modalRef = useRef(null)
+  const cancelRef = useRef(null)
   const titleId = useId()
-  useDialogFocus(modalRef, open, onCancel)
+  const bodyId = useId()
+  useDialogFocus(modalRef, open, onCancel, cancelRef)
 
   if (!open) return null
   return createPortal(
     <div className="modal-backdrop" role="presentation" onClick={onCancel}>
       <div
         className="modal"
-        role="dialog"
+        role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={bodyId}
         tabIndex={-1}
         ref={modalRef}
         onClick={e => e.stopPropagation()}
         onMouseDown={e => e.stopPropagation()}
       >
         <h3 id={titleId}>{title}</h3>
-        <div className="modal-body">{children ?? description}</div>
+        <div className="modal-body" id={bodyId}>{children ?? description}</div>
         {/* Only show default actions when explicit onConfirm/onCancel are provided and no children form handles actions itself */}
         {(!children || (children && typeof onConfirm === 'function')) && (
           <div className="modal-actions">
             <button
+              ref={cancelRef}
               className="btn"
               type="button"
               onClick={() => {

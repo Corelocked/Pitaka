@@ -23,7 +23,7 @@ function simulatePayoff(cards, extraMonthly, strategy) {
   const totalMin = ordered.reduce((sum, c) => sum + c.minPayment, 0)
   const monthlyBudget = totalMin + Math.max(Number(extraMonthly || 0), 0)
   if (monthlyBudget <= 0) {
-    return { months: null, totalInterest: null, order: ordered.map((c) => c.name) }
+    return { months: null, totalInterest: null, order: ordered.map((c) => c.name), reason: 'no-payment' }
   }
 
   let months = 0
@@ -42,7 +42,7 @@ function simulatePayoff(cards, extraMonthly, strategy) {
     totalInterest += interestThisMonth
 
     if (monthlyBudget <= interestThisMonth) {
-      return { months: null, totalInterest: null, order: ordered.map((c) => c.name) }
+      return { months: null, totalInterest: null, order: ordered.map((c) => c.name), reason: 'insufficient' }
     }
 
     let remainingBudget = monthlyBudget
@@ -63,7 +63,7 @@ function simulatePayoff(cards, extraMonthly, strategy) {
   }
 
   if (balances.some((b) => b > 0.01)) {
-    return { months: null, totalInterest: null, order: ordered.map((c) => c.name) }
+    return { months: null, totalInterest: null, order: ordered.map((c) => c.name), reason: 'too-long' }
   }
 
   return {
@@ -102,7 +102,9 @@ export default function DebtPayoffPanel({ creditCardSummaries = [] }) {
 
   if (!creditCardSummaries.length) return null
 
-  const formatDuration = (months) => {
+  const formatDuration = (months, reason) => {
+    if (months == null && reason === 'insufficient') return 'This payment doesn’t cover the monthly interest — increase it to pay the balance off.'
+    if (months == null && reason === 'too-long') return 'At this payment it would take over 50 years — increase it to pay the balance off.'
     if (months == null) return 'Add a monthly payment to estimate'
     if (months <= 0) return 'Paid off'
     const years = Math.floor(months / 12)
@@ -187,7 +189,7 @@ export default function DebtPayoffPanel({ creditCardSummaries = [] }) {
               <div className="layout-preference-description">{snowball.order.join(' → ')}</div>
               {singleCurrencyDebt && (
                 <div className="debt-sim-stats">
-                  <span>{formatDuration(snowball.months)}</span>
+                  <span>{formatDuration(snowball.months, snowball.reason)}</span>
                   {snowball.totalInterest != null && (
                     <span>{formatCurrency(snowball.totalInterest, primaryCurrency)} interest</span>
                   )}
@@ -205,7 +207,7 @@ export default function DebtPayoffPanel({ creditCardSummaries = [] }) {
               </div>
               {singleCurrencyDebt && (
                 <div className="debt-sim-stats">
-                  <span>{formatDuration(avalanche.months)}</span>
+                  <span>{formatDuration(avalanche.months, avalanche.reason)}</span>
                   {avalanche.totalInterest != null && (
                     <span>{formatCurrency(avalanche.totalInterest, primaryCurrency)} interest</span>
                   )}

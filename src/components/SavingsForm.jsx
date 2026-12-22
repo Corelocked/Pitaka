@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import './Form.css'
+import FormError from './FormError'
 import { DEFAULT_CURRENCY, getAllowedCurrencies, isCurrencyProOnly } from '../utils/currency'
 import { useFirebase } from '../hooks/useFirebase'
 
@@ -70,7 +71,7 @@ function SavingsForm({ onAddSavings, editingSavings, onUpdateSavings, onCancelEd
 
   return (
     <form onSubmit={handleSubmit} className="form">
-      {error && <p className="form-error" role="alert">{error}</p>}
+      <FormError id="savings-form-error" message={error} />
       <div className="form-group">
         <label htmlFor="savings-goal">Savings Goal</label>
         <input

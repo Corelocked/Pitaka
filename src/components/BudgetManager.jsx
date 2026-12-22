@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import './Form.css'
+import FormError from './FormError'
 import { formatCurrency, SUPPORTED_CURRENCIES } from '../utils/currency'
 import { useConfirm } from '../contexts/useConfirm'
 
@@ -18,7 +19,9 @@ export default function BudgetManager({
   categoryBudgets = [],
   onSaveBudget,
   onDeleteBudget,
-  onCopyPreviousMonth
+  onCopyPreviousMonth,
+  repeatBudgets = true,
+  onRepeatBudgetsChange
 }) {
   const [selectedCategoryId, setSelectedCategoryId] = useState('')
   const [amount, setAmount] = useState('')
@@ -30,8 +33,27 @@ export default function BudgetManager({
   const [copyStatus, setCopyStatus] = useState('')
   const [copying, setCopying] = useState(false)
   const [rolloverUnspent, setRolloverUnspent] = useState(false)
+  const [formMonthKey, setFormMonthKey] = useState(monthKey)
+  const [savingRepeat, setSavingRepeat] = useState(false)
+  const repeatOn = repeatBudgets !== false
   const amountRef = useRef(null)
   const confirm = useConfirm()
+
+  const resetForm = () => {
+    setSelectedCategoryId('')
+    setAmount('')
+    setCarryover('')
+    setEditingCategoryId('')
+    setCurrency('PHP')
+  }
+
+  // Drop any in-progress edit when the selected month changes so it can't be saved into the new month
+  if (formMonthKey !== monthKey) {
+    setFormMonthKey(monthKey)
+    resetForm()
+    setError('')
+    setCopyStatus('')
+  }
 
   const availableCategories = useMemo(() => (
     categories.filter((category) => {
@@ -55,10 +77,7 @@ export default function BudgetManager({
         currency,
         carryover: Number(carryover || 0)
       })
-      setSelectedCategoryId('')
-      setAmount('')
-      setCarryover('')
-      setEditingCategoryId('')
+      resetForm()
     } catch (err) {
       setError(err.message || 'Could not save this budget. Please try again.')
     } finally {
@@ -85,6 +104,19 @@ export default function BudgetManager({
     }
   }
 
+  const handleRepeatToggle = async () => {
+    if (!onRepeatBudgetsChange || savingRepeat) return
+    setSavingRepeat(true)
+    setError('')
+    try {
+      await onRepeatBudgetsChange(!repeatOn)
+    } catch (err) {
+      setError(err.message || 'Could not change this setting. Please try again.')
+    } finally {
+      setSavingRepeat(false)
+    }
+  }
+
   const startEdit = (entry) => {
     setSelectedCategoryId(entry.categoryId)
     setAmount(String(entry.amount || ''))
@@ -97,7 +129,7 @@ export default function BudgetManager({
   return (
     <div className="budget-manager">
       <form onSubmit={handleSubmit} className="form budget-manager-form">
-        {error && <p className="form-error" role="alert">{error}</p>}
+        <FormError id="budget-form-error" message={error} />
         {copyStatus && <p className="form-status" role="status">{copyStatus}</p>}
         {categories.length === 0 && <p className="form-hint">Open Manage categories below to add your first category.</p>}
         {categories.length > 0 && availableCategories.length === 0 && !editingCategoryId && (
@@ -127,6 +159,7 @@ export default function BudgetManager({
             type="number"
             min="0"
             step="0.01"
+            inputMode="decimal"
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
             placeholder="0.00"
@@ -146,7 +179,7 @@ export default function BudgetManager({
 
         <div className="form-group">
           <label htmlFor="budget-carryover">Carryover <span className="field-optional">optional</span></label>
-          <input id="budget-carryover" type="number" min="0" step="0.01" value={carryover} onChange={(event) => setCarryover(event.target.value)} placeholder="0.00" />
+          <input id="budget-carryover" type="number" inputMode="decimal" min="0" step="0.01" value={carryover} onChange={(event) => setCarryover(event.target.value)} placeholder="0.00" />
         </div>
 
         <div className="form-buttons">
@@ -156,12 +189,7 @@ export default function BudgetManager({
           {editingCategoryId ? (
             <button
               type="button"
-              onClick={() => {
-                setSelectedCategoryId('')
-                setAmount('')
-                setCarryover('')
-                setEditingCategoryId('')
-              }}
+              onClick={resetForm}
             >
               Cancel
             </button>
@@ -187,6 +215,26 @@ export default function BudgetManager({
           >
             {copying ? 'Copying…' : 'Copy last month’s budgets'}
           </button>
+        </div>
+      )}
+
+      {onRepeatBudgetsChange && (
+        <div className="budget-copy-bar budget-repeat-bar">
+          <label className="budget-copy-toggle">
+            <input
+              type="checkbox"
+              checked={repeatOn}
+              onChange={handleRepeatToggle}
+              disabled={savingRepeat}
+              aria-describedby="budget-repeat-hint"
+            />
+            <span>{savingRepeat ? 'Saving…' : 'Repeat budgets every month'}</span>
+          </label>
+          <p id="budget-repeat-hint" className="form-hint">
+            {repeatOn
+              ? 'A new month with no budgets gets last month’s budgets once. Budgets you remove stay removed.'
+              : 'Off: each month starts empty. Use “Copy last month’s budgets” when you need them.'}
+          </p>
         </div>
       )}
 
@@ -239,7 +287,7 @@ export default function BudgetManager({
                         type="button"
                         className="btn btn-secondary"
                         onClick={async () => {
-                          if (!await confirm({ title: 'Remove budget?', description: 'Your transactions and category will stay saved.', confirmText: 'Remove budget' })) return
+                          if (!await confirm({ title: 'Remove budget?', description: `Your transactions and category will stay saved.${onRepeatBudgetsChange && repeatOn ? ' This budget won’t be copied into next month either.' : ''}`, confirmText: 'Remove budget' })) return
                           try { await onDeleteBudget(entry.budgetId) } catch (err) { setError(err.message || 'Could not remove this budget.') }
                         }}
                       >

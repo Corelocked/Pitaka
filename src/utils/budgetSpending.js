@@ -1,3 +1,5 @@
+import { fromCents, toCents } from './budgetMath.js'
+
 export function getBudgetSpending(
   category,
   expenses,
@@ -5,7 +7,7 @@ export function getBudgetSpending(
   currency = 'PHP'
 ) {
   const walletMap = new Map(wallets.map((wallet) => [wallet.id, wallet]))
-  return expenses
+  const cents = expenses
     .filter(
       (expense) =>
         expense.categoryId === category.id || expense.category === category.name
@@ -16,5 +18,6 @@ export function getBudgetSpending(
           walletMap.get(expense.walletId)?.currency ||
           'PHP') === currency
     )
-    .reduce((sum, expense) => sum + Number(expense.amount || 0), 0)
+    .reduce((sum, expense) => sum + toCents(expense.amount), 0)
+  return fromCents(cents)
 }

@@ -3,8 +3,47 @@
  * Handles CSV format for Excel compatibility
  */
 
+// CSV "Type" column for transfers <-> stored transferKind
+const TRANSFER_TYPE_LABELS = {
+  transfer: 'Transfer',
+  adjustment: 'Balance update',
+  savingsContribution: 'Savings contribution',
+  savingsWithdrawal: 'Savings withdrawal'
+}
+const TRANSFER_KIND_BY_LABEL = {
+  'balance update': 'adjustment',
+  adjustment: 'adjustment',
+  'savings contribution': 'walletToSavings',
+  'savings withdrawal': 'savingsWithdrawal'
+}
+
+function getCsvTransferType(transfer) {
+  if (transfer?.transferKind === 'adjustment') return 'adjustment'
+  if (transfer?.transferKind === 'savingsWithdrawal' || transfer?.fromSavingsId) return 'savingsWithdrawal'
+  if (transfer?.transferKind === 'walletToSavings' || transfer?.toSavingsId || !transfer?.toWalletId) return 'savingsContribution'
+  return 'transfer'
+}
+
 // Export all data to Excel-compatible CSV
 export function exportToExcel(data) {
+  const { selectedMonth, selectedYear } = data
+  const csvContent = buildExcelCsv(data)
+
+  // Download file
+  const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' }) // UTF-8 BOM for Excel
+  const link = document.createElement('a')
+  const url = URL.createObjectURL(blob)
+  link.setAttribute('href', url)
+  link.setAttribute('download', `pitaka-export-${selectedYear}-${selectedMonth + 1}.csv`)
+  link.style.visibility = 'hidden'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
+// CSV text for an export (sections: summary, income, expenses, transfers, investments, accounts, categories)
+export function buildExcelCsv(data) {
   const {
     incomes = [],
     expenses = [],
@@ -12,6 +51,7 @@ export function exportToExcel(data) {
     investments = [],
     wallets = [],
     categories = [],
+    savings = [],
     selectedMonth,
     selectedYear
   } = data
@@ -65,16 +105,21 @@ export function exportToExcel(data) {
   // Transfers
   if (transfers.length > 0) {
     sections.push('=== TRANSFERS ===')
-    sections.push('Date,From Wallet,To Wallet,Amount,Notes')
+    sections.push('Date,From Wallet,To Wallet,Amount,Notes,Type,Savings Goal')
     transfers.forEach(trans => {
       const fromWallet = wallets.find(w => w.id === trans.fromWalletId)
       const toWallet = wallets.find(w => w.id === trans.toWalletId)
+      const type = getCsvTransferType(trans)
+      const goalId = trans.toSavingsId || trans.fromSavingsId
+      const goalName = goalId ? (savings.find(goal => goal.id === goalId)?.goal || trans.savingsGoalName || '') : (trans.savingsGoalName || '')
       sections.push([
         trans.date,
         escapeCsv(fromWallet?.name || ''),
         escapeCsv(toWallet?.name || ''),
         trans.amount,
-        escapeCsv(trans.notes || '')
+        escapeCsv(trans.notes || ''),
+        TRANSFER_TYPE_LABELS[type],
+        escapeCsv(type === 'savingsContribution' || type === 'savingsWithdrawal' ? goalName : '')
       ].join(','))
     })
     sections.push('')
@@ -127,19 +172,7 @@ export function exportToExcel(data) {
     sections.push('')
   }
 
-  const csvContent = sections.join('\n')
-
-  // Download file
-  const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' }) // UTF-8 BOM for Excel
-  const link = document.createElement('a')
-  const url = URL.createObjectURL(blob)
-  link.setAttribute('href', url)
-  link.setAttribute('download', `pitaka-export-${selectedYear}-${selectedMonth + 1}.csv`)
-  link.style.visibility = 'hidden'
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  return sections.join('\n')
 }
 
 export function parseMoneyCsv(value) {
@@ -247,13 +280,22 @@ export function parseExcelCsv(text) {
           walletName: row.wallet || row.account || '',
           notes: row.notes || ''
         })
-      } else if (currentSection === 'transfers' && (row.from_wallet || row.from_account)) {
+      } else if (currentSection === 'transfers' && (row.from_wallet || row.from_account || row.to_wallet || row.to_account)) {
+        const fromWalletName = row.from_wallet || row.from_account || ''
+        const toWalletName = row.to_wallet || row.to_account || ''
+        // A row with only a destination account is a balance update ("Update balance").
+        const transferKind = TRANSFER_KIND_BY_LABEL[String(row.type || '').trim().toLowerCase()] ||
+          (!fromWalletName ? 'adjustment' : null)
         result.transfers.push({
           date: row.date,
-          fromWalletName: row.from_wallet || row.from_account || '',
-          toWalletName: row.to_wallet || row.to_account || '',
+          fromWalletName,
+          toWalletName,
           amount: parseMoneyCsv(row.amount),
-          notes: row.notes || ''
+          notes: row.notes || '',
+          ...(transferKind ? { transferKind } : {}),
+          ...(row.savings_goal && (transferKind === 'walletToSavings' || transferKind === 'savingsWithdrawal')
+            ? { savingsGoalName: row.savings_goal }
+            : {})
         })
       } else if (currentSection === 'investments' && row.name) {
         result.investments.push({

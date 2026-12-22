@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import './Form.css'
+import FormError from './FormError'
 import { DEFAULT_CURRENCY, formatCurrency, getWalletCurrency } from '../utils/currency'
-import { getLocalDateInputValue } from '../utils/date'
+import { getLocalDateInputValue, parseLocalDate } from '../utils/date'
+import { INTERVAL_OPTIONS, getOccurrencesBetween } from '../utils/recurring'
 
-const INTERVAL_OPTIONS = [
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'monthly', label: 'Monthly' },
-  { value: 'yearly', label: 'Yearly' },
-  { value: 'custom', label: 'Custom' }
-]
+const formatPreviewDate = (dateKey) => parseLocalDate(dateKey)?.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) || dateKey
+
+// Next few dates the schedule will pay out on, counted from today or the start date (whichever is later).
+function getSchedulePreview(schedule) {
+  const today = getLocalDateInputValue()
+  const from = schedule.startDate && schedule.startDate > today ? schedule.startDate : today
+  const until = getLocalDateInputValue(new Date(new Date().getFullYear() + 2, 0, 1))
+  return getOccurrencesBetween(schedule, from, until, { max: 3 }).map(formatPreviewDate)
+}
 
 export default function RecurringIncomeForm({
   onAddRecurringIncome,
@@ -50,6 +55,13 @@ export default function RecurringIncomeForm({
 
   const activeCurrency = selectedWallet ? getWalletCurrency(selectedWallet) : (editingRecurringIncome?.currency || DEFAULT_CURRENCY)
 
+  const customDaysValid = intervalType !== 'custom' || (Number.isInteger(Number(customIntervalDays)) && Number(customIntervalDays) >= 1)
+  const schedulePreview = useMemo(() => (
+    startDate && customDaysValid
+      ? getSchedulePreview({ intervalType, startDate, customIntervalDays: intervalType === 'custom' ? Number(customIntervalDays) : null })
+      : []
+  ), [customDaysValid, customIntervalDays, intervalType, startDate])
+
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const handleSubmit = async (event) => {
@@ -58,6 +70,10 @@ export default function RecurringIncomeForm({
 
     if (!source.trim() || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !startDate) {
       setError('Enter an income source, start date, and an amount greater than zero.')
+      return
+    }
+    if (!customDaysValid) {
+      setError('Enter a whole number of days (1 or more) for the custom interval.')
       return
     }
 
@@ -85,7 +101,7 @@ export default function RecurringIncomeForm({
 
   return (
     <form onSubmit={handleSubmit} className="form">
-      {error && <p className="form-error" role="alert">{error}</p>}
+      <FormError id="recurring-income-form-error" message={error} />
       <div className="form-group">
         <label htmlFor="recurring-income-source">Income Source</label>
         <input
@@ -133,7 +149,7 @@ export default function RecurringIncomeForm({
       </div>
 
       <div className="form-group">
-        <label htmlFor="recurring-income-date">First Payout Date</label>
+        <label htmlFor="recurring-income-date">{intervalType === 'semimonthly' ? 'Start date' : 'First Payout Date'}</label>
         <input
           id="recurring-income-date"
           type="date"
@@ -149,12 +165,18 @@ export default function RecurringIncomeForm({
           id="recurring-income-interval"
           value={intervalType}
           onChange={(event) => setIntervalType(event.target.value)}
+          aria-describedby="recurring-income-interval-hint"
           required
         >
           {INTERVAL_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>{option.label}</option>
           ))}
         </select>
+        <small id="recurring-income-interval-hint">
+          {intervalType === 'semimonthly' ? 'Paid on the 15th and the last day of each month (kinsenas at katapusan). ' : ''}
+          {intervalType === 'biweekly' ? 'Paid every 14 days from the start date. ' : ''}
+          {schedulePreview.length ? `Next: ${schedulePreview.join(', ')}` : ''}
+        </small>
       </div>
 
       {intervalType === 'custom' && (
@@ -165,6 +187,7 @@ export default function RecurringIncomeForm({
             type="number"
             min="1"
             step="1"
+            inputMode="numeric"
             value={customIntervalDays}
             onChange={(event) => setCustomIntervalDays(event.target.value)}
             required

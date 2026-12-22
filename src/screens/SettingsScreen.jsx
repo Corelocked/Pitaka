@@ -35,14 +35,17 @@ export default function SettingsScreen({
   onOpenImportData,
   onDownloadJsonBackup,
   onRestoreJsonBackup,
+  restoringBackup = false,
   exportPayload,
   isInstalled,
   deferredInstallPrompt,
   onInstallApp,
-  onNotice
+  onNotice,
+  repeatBudgets = true,
+  onRepeatBudgetsChange
 }) {
   return (
-    <div className="mobile-content page-shell">
+    <div className="mobile-content page-shell settings-workspace">
       <PageSummary
         title="More"
         description="Manage your account, keep a backup, and make Pitaka feel like yours."
@@ -76,6 +79,10 @@ export default function SettingsScreen({
         requestingNotifications={requestingNotifications}
         notificationMessage={notificationMessage}
         onDownloadDiagnostics={onDownloadDiagnostics}
+        uid={user?.uid}
+        isNativeMobileApp={isNativeMobileApp}
+        repeatBudgets={repeatBudgets}
+        onRepeatBudgetsChange={onRepeatBudgetsChange}
       />
 
       <div className="card page-hero-card">
@@ -165,6 +172,7 @@ export default function SettingsScreen({
 
             <button
               onClick={() => {
+                if (restoringBackup) return
                 const input = document.createElement('input')
                 input.type = 'file'
                 input.accept = '.json'
@@ -175,8 +183,10 @@ export default function SettingsScreen({
                 input.click()
               }}
               className="btn btn-secondary"
+              disabled={restoringBackup}
+              aria-busy={restoringBackup}
             >
-              <UploadIcon size={16} /> Restore JSON backup
+              <UploadIcon size={16} /> {restoringBackup ? 'Restoring…' : 'Restore JSON backup'}
             </button>
           </div>
         </div>
