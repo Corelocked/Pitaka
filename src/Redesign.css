@@ -11,10 +11,12 @@
   --secondary-light: #fff0d6;
   --success-color: #18794e;
   --success-light: #dff4e8;
+  --income-color: #18794e;
   --warning-color: #966316;
   --warning-light: #fff1ce;
   --danger-color: #b53b35;
   --danger-light: #fee8e5;
+  --expense-color: #b53b35;
   --background-color: #f2f5f7;
   --card-background: #ffffff;
   --surface-muted: #e8eef2;
@@ -85,10 +87,12 @@ body[data-theme='dark'] {
   --secondary-light: #3c301e;
   --success-color: #67ce98;
   --success-light: #173b2c;
+  --income-color: #67ce98;
   --warning-color: #f4c76b;
   --warning-light: #3d321e;
   --danger-color: #ff9188;
   --danger-light: #472522;
+  --expense-color: #ff9188;
   --background-color: #0b1219;
   --card-background: #121c26;
   --surface-muted: #182633;

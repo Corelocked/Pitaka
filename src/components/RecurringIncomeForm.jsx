@@ -56,7 +56,8 @@ export default function RecurringIncomeForm({
     event.preventDefault()
     if (saving) return
 
-    if (!source.trim() || !amount || !startDate) {
+    if (!source.trim() || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !startDate) {
+      setError('Enter an income source, start date, and an amount greater than zero.')
       return
     }
 
@@ -125,7 +126,8 @@ export default function RecurringIncomeForm({
           value={amount}
           onChange={(event) => setAmount(event.target.value)}
           step="0.01"
-          min="0"
+          min="0.01"
+          inputMode="decimal"
           required
         />
       </div>

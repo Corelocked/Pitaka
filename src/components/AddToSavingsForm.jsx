@@ -95,7 +95,8 @@ function AddToSavingsForm({ savings, wallets = [], onAddToSavings, initialSelect
           id="add-amount"
           type="number"
           step="0.01"
-          min="0"
+          min="0.01"
+          inputMode="decimal"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           placeholder="0.00"
@@ -147,7 +148,7 @@ function AddToSavingsForm({ savings, wallets = [], onAddToSavings, initialSelect
       </div>
 
       <div className="form-buttons">
-        <button type="submit" disabled={saving || !selectedWallet}>Transfer to Goal</button>
+        <button type="submit" disabled={saving || !selectedWallet}>{saving ? 'Saving…' : 'Transfer to Goal'}</button>
       </div>
     </form>
   )

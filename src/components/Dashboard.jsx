@@ -13,6 +13,7 @@ import {
   NetWorthSparkline,
   SpendingDonutChart
 } from './FinanceCharts'
+import { SPENDING_PALETTE } from '../config/chartPalette'
 import {
   DEFAULT_CURRENCY,
   formatCurrency,
@@ -182,7 +183,12 @@ export default function Dashboard({
     const upcomingBills = subscriptions
       .filter((b) => b.isActive !== false && (b.currency || getWalletCurrency(walletMap.get(b.walletId))) === chartCurrency)
       .reduce((sum, b) => sum + Number(b.amount || 0), 0)
-    return buildFinanceInsights({ cash, income, expenses, savings: saved, upcomingBills, date: now })
+    const rawInsights = buildFinanceInsights({ cash, income, expenses, savings: saved, upcomingBills, date: now })
+    const projectedRemainingOutflow = Math.max(rawInsights.projectedExpenses - expenses, 0)
+    return {
+      ...rawInsights,
+      projectedMonthEnd: cash - projectedRemainingOutflow
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isCurrentCalendarMonth, singleCurrencyActive, balances, incomeTotals, expenseTotals, savedTotals, subscriptions, chartCurrency])
 
@@ -343,6 +349,7 @@ export default function Dashboard({
                   (entry) => entry.currency === category.currency
                 )?.total || 1
               const share = (category.amount / total) * 100
+              const color = SPENDING_PALETTE[index % SPENDING_PALETTE.length]
               return (
                 <button
                   type="button"
@@ -353,7 +360,8 @@ export default function Dashboard({
                   <div>
                     <span>
                       <i
-                        className={`overview-dot overview-dot--${index % 4}`}
+                        className="overview-dot"
+                        style={{ backgroundColor: color }}
                       />
                       {category.name}
                     </span>
@@ -366,7 +374,7 @@ export default function Dashboard({
                     role="img"
                     aria-label={`${category.name}: ${share.toFixed(0)}% of ${category.currency} spending`}
                   >
-                    <span style={{ width: `${Math.min(share, 100)}%` }} />
+                    <span style={{ width: `${Math.min(share, 100)}%`, backgroundColor: color }} />
                   </div>
                 </button>
               )
@@ -415,7 +423,8 @@ export default function Dashboard({
                       credit: 'Credit card',
                       ewallet: 'E-wallet',
                       savings: 'Savings account',
-                      investment: 'Investment account'
+                      investment: 'Investment account',
+                      other: 'Other account'
                     }[wallet.accountType] || 'Cash account'}
                   </small>
                 </span>
@@ -519,7 +528,7 @@ export default function Dashboard({
                 ))}
               </div>
             )}
-            <div className="overview-legend">
+            <div className={`overview-legend ${chartRange === '6m' ? 'overview-legend--cashflow' : ''}`}>
               <span>
                 <i />
                 Income

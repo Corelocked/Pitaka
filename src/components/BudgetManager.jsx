@@ -100,6 +100,9 @@ export default function BudgetManager({
         {error && <p className="form-error" role="alert">{error}</p>}
         {copyStatus && <p className="form-status" role="status">{copyStatus}</p>}
         {categories.length === 0 && <p className="form-hint">Open Manage categories below to add your first category.</p>}
+        {categories.length > 0 && availableCategories.length === 0 && !editingCategoryId && (
+          <p className="form-hint">All categories already have a budget for {formatMonthLabel(monthKey)}. Edit one below or add another in Manage categories.</p>
+        )}
 
         <div className="form-group">
           <label htmlFor="budget-category">Category</label>
@@ -211,7 +214,14 @@ export default function BudgetManager({
               >
                 <div className="budget-coverage-header">
                   <div>
-                    <div style={{ fontWeight: 700 }}>{entry.categoryName}</div>
+                    <div className="budget-title-row">
+                      <span style={{ fontWeight: 700 }}>{entry.categoryName}</span>
+                      {entry.hasBudget && (
+                        <span className={`budget-status-pill budget-status-pill--${entry.status || 'ok'}`}>
+                          {Math.round(entry.utilization)}% · {entry.status === 'over' ? 'Over budget' : entry.status === 'warning' ? 'Near limit' : 'On track'}
+                        </span>
+                      )}
+                    </div>
                     <div className="card-subtitle" style={{ marginTop: '0.2rem' }}>
                       Budget {entry.hasBudget ? formatCurrency(entry.amount, entry.currency) : 'not set'}{entry.carryover > 0 ? ` + ${formatCurrency(entry.carryover, entry.currency)} carryover` : ''} | Spent {formatCurrency(entry.spent, entry.currency)}
                     </div>
