@@ -83,4 +83,62 @@ import { runCsvImport, runJsonRestore } from './importBackup.js'
   assert.equal(created.transfers[0].toSavingsId, created.savings[0].id)
 }
 
+// JSON restore must distinguish same-name wallets and savings destinations.
+// The simulated actions store only synthetic rows; no Firebase calls are made.
+{
+  const existing = {
+    wallets: [{ id: 'php', name: 'Travel', accountType: 'bank', startingBalance: 100, description: '' }],
+    expenses: [{ id: 'php-expense', date: '2026-12-01', description: 'Coffee', amount: 7.25, walletId: 'php' }],
+    savings: [], transfers: [], incomes: []
+  }
+  const backupData = {
+    wallets: [
+      { id: 'old-php', name: 'Travel', accountType: 'bank', startingBalance: 100, description: '', currency: 'PHP' },
+      { id: 'old-usd', name: 'Travel', accountType: 'bank', startingBalance: 100, description: '', currency: 'USD' }
+    ],
+    expenses: [
+      { date: '2026-12-01', description: 'Coffee', amount: 7.25, walletId: 'old-usd' },
+      { date: '2026-12-01', description: 'Coffee', amount: 7.25, walletId: 'old-php' }
+    ],
+    incomes: [
+      { date: '2026-12-01', source: 'Pay', amount: 10, walletId: 'old-php' },
+      { date: '2026-12-01', source: 'Pay', amount: 10, walletId: 'old-usd' }
+    ],
+    savings: [
+      { id: 'old-s1', goal: 'Emergency', targetAmount: 1000, currentAmount: 0 },
+      { id: 'old-s2', goal: 'Trip', targetAmount: 1000, currentAmount: 0 }
+    ],
+    transfers: [
+      { date: '2026-12-02', amount: 100, fromWalletId: 'old-php', toSavingsId: 'old-s1', notes: '' },
+      { date: '2026-12-02', amount: 100, fromWalletId: 'old-php', toSavingsId: 'old-s2', notes: '' }
+    ]
+  }
+  let next = 0
+  const add = (collection) => async (item) => {
+    const id = `restored-${++next}`
+    existing[collection].push({ ...item, id })
+    return id
+  }
+  const actions = {
+    addWallet: add('wallets'), addExpense: add('expenses'), addIncome: add('incomes'),
+    addSavings: add('savings'), addTransfer: add('transfers')
+  }
+  const first = await runJsonRestore({ backupData, existing, actions })
+  assert.deepEqual(first, { restored: 8, skipped: 2 })
+  assert.equal(existing.wallets.length, 2, 'Legacy PHP wallet matches explicit PHP, not USD')
+  const usd = existing.wallets.find((wallet) => wallet.currency === 'USD')
+  assert.ok(usd, 'USD wallet should be created')
+  assert.equal(existing.expenses.length, 2)
+  assert.equal(existing.expenses[1].walletId, usd.id)
+  assert.deepEqual(existing.incomes.map((income) => income.walletId), ['php', usd.id])
+  assert.deepEqual(existing.transfers.map((transfer) => transfer.toSavingsId), existing.savings.map((goal) => goal.id))
+  assert.ok(existing.transfers.every((transfer) => transfer.fromWalletId === 'php'))
+
+  const second = await runJsonRestore({ backupData, existing, actions })
+  assert.deepEqual(second, { restored: 0, skipped: 10 })
+  assert.equal(existing.wallets.length, 2)
+  assert.equal(existing.expenses.length, 2)
+  assert.equal(existing.transfers.length, 2)
+}
+
 console.log('importBackup checks passed')

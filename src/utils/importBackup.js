@@ -247,24 +247,55 @@ export async function runCsvImport({ parsedData, existing, actions, isPro = fals
   return { importedCount, duplicateCount, createdRows, errors }
 }
 
+// CSV imports resolve accounts by name. JSON backups have IDs that have
+// already been remapped, so prefer those to avoid conflating distinct accounts.
+function jsonWalletKey(wallet) {
+  return JSON.stringify([walletKey(wallet), norm(wallet.currency) || 'php'])
+}
+
+function jsonWalletRef(id, name) {
+  return id ? ['id', String(id)] : ['name', norm(name)]
+}
+
+function jsonIncomeKey(inc) {
+  return JSON.stringify([
+    norm(inc.date), norm(inc.source), normAmount(inc.amount),
+    jsonWalletRef(inc.walletId, inc.walletName), norm(inc.notes)
+  ])
+}
+
+function jsonExpenseKey(exp) {
+  return JSON.stringify([
+    norm(exp.date), norm(exp.description), normAmount(exp.amount), norm(exp.category),
+    jsonWalletRef(exp.walletId, exp.walletName), norm(exp.notes)
+  ])
+}
+
+function jsonTransferKey(tr) {
+  return JSON.stringify([
+    norm(tr.date), normAmount(tr.amount),
+    jsonWalletRef(tr.fromWalletId, tr.fromWalletName),
+    jsonWalletRef(tr.toWalletId, tr.toWalletName),
+    tr.toSavingsId ? String(tr.toSavingsId) : '',
+    norm(tr.notes)
+  ])
+}
+
 /**
  * Restores a JSON backup while remapping old wallet/category/savings IDs to their newly created IDs.
  */
 export async function runJsonRestore({ backupData, existing, actions }) {
-  const walletNameById = new Map((existing.wallets || []).map((w) => [w.id, w.name || '']))
-  const getWalletName = (id) => walletNameById.get(id) || ''
-
   const walletIdMap = new Map()
   const categoryIdMap = new Map()
   const savingsIdMap = new Map()
 
-  const existingWalletByKey = new Map((existing.wallets || []).map((w) => [walletKey(w), w.id]))
+  const existingWalletByKey = new Map((existing.wallets || []).map((w) => [jsonWalletKey(w), w.id]))
   const existingCategoryByKey = new Map((existing.categories || []).map((c) => [categoryKey(c), c.id]))
   const existingSavingsByKey = new Map((existing.savings || []).map((s) => [savingsKey(s), s.id]))
 
-  const seenIncomes = new Set((existing.incomes || []).map((i) => incomeKey(i, getWalletName)))
-  const seenExpenses = new Set((existing.expenses || []).map((e) => expenseKey(e, getWalletName)))
-  const seenTransfers = new Set((existing.transfers || []).map((t) => transferKey(t, getWalletName)))
+  const seenIncomes = new Set((existing.incomes || []).map((i) => jsonIncomeKey(i)))
+  const seenExpenses = new Set((existing.expenses || []).map((e) => jsonExpenseKey(e)))
+  const seenTransfers = new Set((existing.transfers || []).map((t) => jsonTransferKey(t)))
   const seenRecurring = new Set((existing.recurringIncomes || []).map(recurringIncomeKey))
   const seenSubscriptions = new Set((existing.subscriptions || []).map(subscriptionKey))
   const seenInvestments = new Set((existing.investments || []).map(investmentKey))
@@ -274,7 +305,7 @@ export async function runJsonRestore({ backupData, existing, actions }) {
 
   for (const item of backupData.wallets || []) {
     const payload = cleanBackupItem(item)
-    const key = walletKey(payload)
+    const key = jsonWalletKey(payload)
     if (existingWalletByKey.has(key)) {
       if (item.id) walletIdMap.set(item.id, existingWalletByKey.get(key))
       skipped++
@@ -283,7 +314,6 @@ export async function runJsonRestore({ backupData, existing, actions }) {
     const newId = await actions.addWallet(payload)
     if (newId) {
       existingWalletByKey.set(key, newId)
-      walletNameById.set(newId, payload.name || '')
       if (item.id) walletIdMap.set(item.id, newId)
     }
     restored++
@@ -328,7 +358,7 @@ export async function runJsonRestore({ backupData, existing, actions }) {
   for (const item of backupData.incomes || []) {
     const payload = cleanBackupItem(item)
     payload.walletId = remapWallet(payload.walletId)
-    const key = incomeKey(payload, getWalletName)
+    const key = jsonIncomeKey(payload)
     if (seenIncomes.has(key)) { skipped++; continue }
     await actions.addIncome(payload)
     seenIncomes.add(key)
@@ -339,7 +369,7 @@ export async function runJsonRestore({ backupData, existing, actions }) {
     const payload = cleanBackupItem(item)
     payload.walletId = remapWallet(payload.walletId)
     payload.categoryId = remapCategory(payload.categoryId)
-    const key = expenseKey(payload, getWalletName)
+    const key = jsonExpenseKey(payload)
     if (seenExpenses.has(key)) { skipped++; continue }
     await actions.addExpense(payload)
     seenExpenses.add(key)
@@ -351,7 +381,7 @@ export async function runJsonRestore({ backupData, existing, actions }) {
     payload.fromWalletId = remapWallet(payload.fromWalletId)
     payload.toWalletId = remapWallet(payload.toWalletId)
     payload.toSavingsId = remapSavings(payload.toSavingsId)
-    const key = transferKey(payload, getWalletName)
+    const key = jsonTransferKey(payload)
     if (seenTransfers.has(key)) { skipped++; continue }
     await actions.addTransfer(payload)
     seenTransfers.add(key)
