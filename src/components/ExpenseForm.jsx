@@ -15,6 +15,7 @@ function ExpenseForm({ onAddExpense, editingExpense, onUpdateExpense, onCancelEd
   const [tags, setTags] = useState('')
   const [splitCategory, setSplitCategory] = useState('')
   const [splitAmount, setSplitAmount] = useState('')
+  const [autoSuggested, setAutoSuggested] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -60,6 +61,7 @@ function ExpenseForm({ onAddExpense, editingExpense, onUpdateExpense, onCancelEd
         setTags('')
         setSplitCategory('')
         setSplitAmount('')
+        setAutoSuggested(false)
       }
     } catch (err) {
       setError(err.message || 'Could not save this expense. Please try again.')
@@ -91,9 +93,15 @@ function ExpenseForm({ onAddExpense, editingExpense, onUpdateExpense, onCancelEd
           onChange={(e) => {
             const nextDescription = e.target.value
             setDescription(nextDescription)
-            if (!category) {
+            if (!category || autoSuggested) {
               const suggestion = suggestCategory(nextDescription, categories)
-              if (suggestion) setCategory(suggestion)
+              if (suggestion) {
+                setCategory(suggestion)
+                setAutoSuggested(true)
+              } else if (autoSuggested) {
+                setCategory('')
+                setAutoSuggested(false)
+              }
             }
           }}
           required
@@ -104,7 +112,10 @@ function ExpenseForm({ onAddExpense, editingExpense, onUpdateExpense, onCancelEd
         <select
           id="expense-category"
           value={category}
-          onChange={(e) => setCategory(e.target.value)}
+          onChange={(e) => {
+            setCategory(e.target.value)
+            setAutoSuggested(false)
+          }}
           required
         >
           <option value="">Select a category</option>
@@ -115,6 +126,9 @@ function ExpenseForm({ onAddExpense, editingExpense, onUpdateExpense, onCancelEd
             <option value="" disabled>No categories available</option>
           )}
         </select>
+        {autoSuggested && category && (
+          <small className="form-autosuggest-hint">Suggested from description</small>
+        )}
       </div>
       <div className="form-group">
         <label htmlFor="expense-amount">Amount ({activeCurrency})</label>

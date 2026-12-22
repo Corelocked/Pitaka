@@ -1,10 +1,10 @@
 const RULES = [
-  ['Subscription', /\b(netflix|spotify|youtube|prime|icloud|subscription|membership)\b/i],
-  ['Food', /\b(grocery|groceries|restaurant|cafe|coffee|food|meal|dinner|lunch|breakfast)\b/i],
-  ['Transport', /\b(gas|fuel|grab|uber|taxi|bus|train|fare|parking)\b/i],
-  ['Utilities', /\b(electric|water|internet|wifi|phone|mobile|utility|utilities)\b/i],
-  ['Rent', /\b(rent|lease|mortgage)\b/i],
-  ['Health', /\b(pharmacy|doctor|hospital|clinic|medicine|health)\b/i]
+  ['Subscription', /\b(netflix|spotify|youtube|prime|icloud|disney|chatgpt|subscription|membership)\b/i],
+  ['Food', /\b(grocery|groceries|restaurant|cafe|coffee|food|meal|dinner|lunch|breakfast|jollibee|mcdo|starbucks|bakery|snack)\b/i],
+  ['Transport', /\b(gas|fuel|grab|uber|angkas|joyride|taxi|bus|train|lrt|mrt|fare|parking|toll)\b/i],
+  ['Utilities', /\b(electric|meralco|water|maynilad|internet|pldt|converge|globe|smart|wifi|phone|mobile|utility|utilities)\b/i],
+  ['Rent', /\b(rent|lease|mortgage|condo|dues)\b/i],
+  ['Health', /\b(pharmacy|mercury|watsons|doctor|hospital|clinic|medicine|dental|health)\b/i]
 ]
 
 const normalize = (value) => String(value || '').trim().toLowerCase()
@@ -15,8 +15,11 @@ export function suggestCategory(description, categories = []) {
 
   for (const [ruleName, pattern] of RULES) {
     if (!pattern.test(text)) continue
-    const match = categories.find((category) => normalize(category.name) === normalize(ruleName))
-    if (match) return match.name
+    const target = normalize(ruleName)
+    const exactMatch = categories.find((category) => normalize(category.name) === target)
+    if (exactMatch) return exactMatch.name
+    const partialMatch = categories.find((category) => new RegExp(`\\b${target}\\b`, 'i').test(normalize(category.name)))
+    if (partialMatch) return partialMatch.name
   }
 
   return ''

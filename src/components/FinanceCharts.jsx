@@ -1,13 +1,7 @@
 import { formatCurrency } from '../utils/currency'
+import { SPENDING_PALETTE } from '../config/chartPalette'
 
-const DONUT_COLORS = [
-  'var(--primary-color, #0b6673)',
-  'var(--income-color, #18794e)',
-  '#c78b2a',
-  'var(--expense-color, #b53b35)',
-  '#5a67d8',
-  '#7c8ea0'
-]
+const DONUT_COLORS = SPENDING_PALETTE
 
 /**
  * Hand-rolled accessible SVG donut chart for category spending breakdown.

@@ -13,10 +13,10 @@ function SavingsForm({ onAddSavings, editingSavings, onUpdateSavings, onCancelEd
 
   useEffect(() => {
     if (editingSavings) {
-      setGoal(editingSavings.goal)
+      setGoal(editingSavings.goal || '')
       setTargetAmount(String(editingSavings.targetAmount ?? ''))
       setCurrentAmount(String(editingSavings.currentAmount ?? 0))
-      setTargetDate(editingSavings.targetDate)
+      setTargetDate(editingSavings.targetDate || '')
       setCurrency(editingSavings.currency || DEFAULT_CURRENCY)
     }
   }, [editingSavings])
@@ -106,7 +106,8 @@ function SavingsForm({ onAddSavings, editingSavings, onUpdateSavings, onCancelEd
           value={targetAmount}
           onChange={(e) => setTargetAmount(e.target.value)}
           step="0.01"
-          min="0"
+          min="0.01"
+          inputMode="decimal"
           required
         />
       </div>
@@ -120,6 +121,7 @@ function SavingsForm({ onAddSavings, editingSavings, onUpdateSavings, onCancelEd
           onChange={(e) => setCurrentAmount(e.target.value)}
           step="0.01"
           min="0"
+          inputMode="decimal"
         />
       </div>
       <div className="form-group">

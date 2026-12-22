@@ -56,7 +56,8 @@ export default function SubscriptionForm({
     event.preventDefault()
     if (saving) return
 
-    if (!name.trim() || !walletId || !amount || !startDate) {
+    if (!name.trim() || !walletId || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !startDate) {
+      setError('Enter a subscription name, account, start date, and an amount greater than zero.')
       return
     }
 
@@ -130,7 +131,8 @@ export default function SubscriptionForm({
           value={amount}
           onChange={(event) => setAmount(event.target.value)}
           step="0.01"
-          min="0"
+          min="0.01"
+          inputMode="decimal"
           required
         />
       </div>

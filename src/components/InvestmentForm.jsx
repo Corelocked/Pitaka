@@ -168,7 +168,7 @@ function InvestmentForm({ onAddInvestment, editingInvestment, onUpdateInvestment
           </select>
           {!isPro && (
             <small style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginTop: '4px', display: 'block' }}>
-              Basic investing supports `PHP` and `USD`. Upgrade to Pro for all supported currencies.
+              Basic investing supports PHP and USD. Upgrade to Pro for all supported currencies.
             </small>
           )}
         </div>
@@ -251,31 +251,21 @@ function InvestmentForm({ onAddInvestment, editingInvestment, onUpdateInvestment
 
         {/* Investment Summary */}
         {(quantity && purchasePrice) && (
-          <div style={{
-            background: 'var(--card-background)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '12px',
-            padding: '16px',
-            marginBottom: '16px'
-          }}>
-            <h4 style={{ fontSize: '0.875rem', fontWeight: 600, marginBottom: '12px', color: 'var(--text-secondary)' }}>
-              Investment Summary
-            </h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.875rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Total Cost:</span>
-                <span style={{ fontWeight: 600 }}>{formatCurrency(totalCost, currency)}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Current Value:</span>
-                <span style={{ fontWeight: 600 }}>{formatCurrency(currentTotal, currency)}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '8px', borderTop: '1px solid var(--border-color)' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Gain/Loss:</span>
-                <span style={{ fontWeight: 700, color: parseFloat(gainLoss) >= 0 ? '#10b981' : '#ef4444' }}>
-                  {parseFloat(gainLoss) >= 0 ? '+' : ''}{formatCurrency(gainLoss, currency)} ({gainLossPercent}%)
-                </span>
-              </div>
+          <div className="investment-form-summary">
+            <h4>Investment Summary</h4>
+            <div className="investment-form-summary-row">
+              <span>Total Cost</span>
+              <strong>{formatCurrency(totalCost, currency)}</strong>
+            </div>
+            <div className="investment-form-summary-row">
+              <span>Current Value</span>
+              <strong>{formatCurrency(currentTotal, currency)}</strong>
+            </div>
+            <div className="investment-form-summary-row investment-form-summary-row--total">
+              <span>Gain / Loss</span>
+              <span className={parseFloat(gainLoss) >= 0 ? 'amount-income' : 'amount-loss'}>
+                {parseFloat(gainLoss) >= 0 ? '+' : ''}{formatCurrency(gainLoss, currency)} ({gainLossPercent}%)
+              </span>
             </div>
           </div>
         )}
@@ -292,7 +282,7 @@ function InvestmentForm({ onAddInvestment, editingInvestment, onUpdateInvestment
             </button>
           )}
           <button type="submit" disabled={saving} className="btn-submit" style={{ flex: 1 }}>
-            {editingInvestment ? 'Save investment' : 'Add investment'}
+            {saving ? 'Saving…' : editingInvestment ? 'Save investment' : 'Add investment'}
           </button>
         </div>
       </form>

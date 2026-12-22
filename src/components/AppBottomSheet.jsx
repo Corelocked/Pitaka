@@ -417,7 +417,7 @@ export default function AppBottomSheet({
             </button>
           </div>
         )}
-        <Suspense fallback={<SectionFallback label="Loading tools..." />}>
+        <Suspense fallback={<SectionFallback label="Loading tools..." compact />}>
           {renderContent()}
         </Suspense>
       </div>

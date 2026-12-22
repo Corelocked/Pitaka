@@ -7,6 +7,7 @@ import {
   LogoutIcon,
   SettingsIcon,
   TemplateIcon,
+  TrendUpIcon,
   UploadIcon
 } from '../components/Icons'
 import { exportToExcel, importFromExcel, downloadImportTemplate } from '../utils/excelUtils'
@@ -81,6 +82,11 @@ export default function SettingsScreen({
         <h3 className="card-title">Support &amp; account</h3>
 
         <div className="settings-links">
+          <button onClick={() => onNavigate('pro')} className="settings-link">
+            <TrendUpIcon size={20} />
+            <span>{isPro ? 'Pitaka Pro plan' : 'Upgrade to Pitaka Pro'}<small>{isPro ? 'View your included Pro features' : 'Unlock recurring schedules, investments, and all currencies'}</small></span>
+            <ChevronRightIcon size={18} />
+          </button>
           <button onClick={() => onNavigate('contact')} className="settings-link">
             <ActivityIcon size={20} />
             <span>Help &amp; feedback<small>Report an issue or share an idea</small></span>

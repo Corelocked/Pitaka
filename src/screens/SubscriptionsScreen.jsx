@@ -1,8 +1,21 @@
-import { lazy } from 'react'
+import { lazy, useMemo } from 'react'
 import PageSummary from '../components/PageSummary'
 import { ExpenseIcon } from '../components/Icons'
+import { formatCurrencySummary, getWalletCurrency, summarizeByCurrency } from '../utils/currency'
 
 const SubscriptionsTable = lazy(() => import('../components/SubscriptionsTable'))
+
+function toMonthlyAmount(sub) {
+  const amount = Number(sub.amount || 0)
+  if (!Number.isFinite(amount) || amount <= 0) return 0
+  if (sub.intervalType === 'weekly') return (amount * 52) / 12
+  if (sub.intervalType === 'yearly') return amount / 12
+  if (sub.intervalType === 'custom') {
+    const days = Math.max(Number(sub.customIntervalDays || 30), 1)
+    return (amount * 30) / days
+  }
+  return amount
+}
 
 export default function SubscriptionsScreen({
   isPro,
@@ -15,6 +28,18 @@ export default function SubscriptionsScreen({
   onNavigate,
   onNotice
 }) {
+  const monthlyEstimate = useMemo(() => {
+    const walletMap = new Map(walletBalances.map((w) => [w.id, w]))
+    const activeSubs = subscriptions.filter((sub) => sub.isActive !== false)
+    return formatCurrencySummary(
+      summarizeByCurrency(
+        activeSubs,
+        (sub) => toMonthlyAmount(sub),
+        (sub) => sub.currency || getWalletCurrency(walletMap.get(sub.walletId))
+      )
+    )
+  }, [subscriptions, walletBalances])
+
   if (!isPro) {
     return (
       <div className="mobile-content page-shell">
@@ -54,7 +79,7 @@ export default function SubscriptionsScreen({
         description="Track recurring charges, monitor what is due next, and let each bill deduct automatically on schedule."
         stats={[
           { label: 'Active Plans', value: subscriptions.length },
-          { label: 'Category', value: 'Subscription' }
+          { label: 'Est. monthly', value: monthlyEstimate }
         ]}
       />
 

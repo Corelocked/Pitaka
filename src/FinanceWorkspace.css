@@ -1396,6 +1396,7 @@ body .mobile-app .card {
   padding: 11px 16px;
   background: var(--control-background);
   color: var(--control-foreground);
+  -webkit-text-fill-color: currentColor;
   border: 1px solid var(--control-border);
   border-radius: var(--control-radius);
   font-family: var(--workspace-font);
@@ -2672,15 +2673,15 @@ body .mobile-app .card {
   color: var(--income-color);
 }
 #root .mobile-app .credit-status-badge.is-warning {
-  background: color-mix(in srgb, #c78b2a 20%, transparent);
-  color: #b47817;
+  background: color-mix(in srgb, var(--warning-color) 18%, transparent);
+  color: var(--warning-color);
 }
 #root .mobile-app .credit-status-badge.is-maxed {
   background: color-mix(in srgb, var(--expense-color) 18%, transparent);
   color: var(--expense-color);
 }
 #root .mobile-app .credit-fill-warning {
-  background: #c78b2a;
+  background: var(--warning-color);
 }
 #root .mobile-app .credit-fill-maxed {
   background: var(--expense-color);
@@ -2792,12 +2793,12 @@ body .mobile-app .card {
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* Frosted native-feeling bottom bar with pill icon indicator */
+  /* Opaque native-feeling bottom bar with pill icon indicator */
   #root .mobile-app .bottom-nav {
-    background: color-mix(in srgb, var(--card-background) 92%, transparent);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border-top: 1px solid color-mix(in srgb, var(--border-color) 45%, transparent);
+    background: var(--card-background);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-top: 1px solid color-mix(in srgb, var(--border-color) 65%, transparent);
     padding-block: 6px calc(8px + env(safe-area-inset-bottom, 0px));
   }
 
@@ -2977,21 +2978,15 @@ body .mobile-app .card {
 
   #root .mobile-app .activity-filters {
     display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    flex-wrap: wrap;
     gap: 8px;
     padding: 2px 0;
     background: transparent;
     border: 0;
-    scrollbar-width: none;
-  }
-
-  #root .mobile-app .activity-filters::-webkit-scrollbar {
-    display: none;
   }
 
   #root .mobile-app .activity-filters > button {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     min-height: 40px;
     padding: 8px 14px;
     border-radius: 999px;
@@ -3053,4 +3048,209 @@ body .mobile-app .card {
   #root .mobile-app * {
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ==========================================================================
+   Visual QA Polish: Cohesive Sidebar, Alignment, Charts, Mobile & Contrast
+   ========================================================================== */
+
+/* Unify desktop sidebar surfaces in both light and dark modes (override legacy beige/olive) */
+body[data-theme='light'] #root .desktop-sidebar,
+body[data-theme='dark'] #root .desktop-sidebar,
+body #root .desktop-sidebar {
+  background: var(--card-background);
+  border-right: 1px solid var(--border-color);
+}
+body[data-theme='light'] #root .desktop-sidebar .sidebar-header,
+body[data-theme='dark'] #root .desktop-sidebar .sidebar-header {
+  background: var(--card-background);
+  color: var(--text-primary);
+}
+body[data-theme='light'] #root .desktop-sidebar .sidebar-footer,
+body[data-theme='dark'] #root .desktop-sidebar .sidebar-footer {
+  background: var(--card-background);
+  border-top: 1px solid var(--border-color);
+}
+body[data-theme='light'] #root .desktop-sidebar .sidebar-nav-item,
+body[data-theme='dark'] #root .desktop-sidebar .sidebar-nav-item {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+body[data-theme='light'] #root .desktop-sidebar .sidebar-nav-item:hover,
+body[data-theme='dark'] #root .desktop-sidebar .sidebar-nav-item:hover {
+  background: var(--surface-muted);
+  color: var(--text-primary);
+}
+body[data-theme='light'] #root .desktop-sidebar .sidebar-nav-item.active,
+body[data-theme='dark'] #root .desktop-sidebar .sidebar-nav-item.active {
+  background: var(--primary-light);
+  color: var(--text-accent);
+  font-weight: 680;
+}
+body[data-theme='light'] #root .desktop-sidebar .sidebar-plan-badge.pro,
+body[data-theme='dark'] #root .desktop-sidebar .sidebar-plan-badge.pro {
+  background: var(--primary-light);
+  color: var(--text-accent);
+  border: 0;
+}
+body[data-theme='light'] #root .desktop-sidebar .sidebar-plan-badge.basic,
+body[data-theme='dark'] #root .desktop-sidebar .sidebar-plan-badge.basic {
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  border: 0;
+}
+#root .desktop-sidebar .sidebar-user-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--primary-light);
+  color: var(--text-accent);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+/* Fix disclosure summary left alignment and full-width category library */
+#root .mobile-app .settings-preferences > summary > .summary-copy {
+  margin: 0;
+}
+#root .mobile-app .categories-library {
+  max-width: none;
+}
+
+/* Prevent Activity grid children from expanding past narrow viewports */
+#root .mobile-app .activity-workspace > *,
+#root .mobile-app .activity-card,
+#root .mobile-app .activity-tools,
+#root .mobile-app .activity-tools > label,
+#root .mobile-app .activity-filters {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Keep header reporting month picker consistent in light and dark modes */
+#root .mobile-app .mobile-header .period-select {
+  background: transparent;
+  border: 0;
+  color: var(--text-primary);
+}
+
+/* Hide mobile bottom-sheet drag handle when rendered as a centered desktop modal */
+@media (min-width: 1024px) {
+  #root .mobile-app .bottom-sheet-handle {
+    display: none;
+  }
+}
+
+/* Keep BudgetManager inputs full-width on all screens and style status pills */
+#root .mobile-app .budget-manager-form .form-group,
+#root .mobile-app .budget-manager-form .form-group :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+#root .mobile-app .budget-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+#root .mobile-app .budget-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#root .mobile-app .budget-status-pill--ok,
+#root .mobile-app .budget-status-pill--healthy {
+  background: color-mix(in srgb, var(--income-color) 15%, transparent);
+  color: var(--income-color);
+}
+#root .mobile-app .budget-status-pill--warning {
+  background: color-mix(in srgb, var(--warning-color) 18%, transparent);
+  color: var(--warning-color);
+}
+#root .mobile-app .budget-status-pill--over {
+  background: color-mix(in srgb, var(--expense-color) 16%, transparent);
+  color: var(--expense-color);
+}
+
+/* Align Cash Flow chart legend with income/expense bar colors */
+#root .mobile-app .overview-legend--cashflow > span:first-child i {
+  background: var(--income-color);
+}
+#root .mobile-app .overview-legend--cashflow > span:last-child i {
+  background: var(--expense-color);
+}
+
+/* Give account name column breathing room on desktop tables */
+@media (min-width: 901px) {
+  #root .mobile-app .table--wallets col.col-name,
+  #root .mobile-app .table--wallets th.col-name,
+  #root .mobile-app .table--wallets td.col-name {
+    min-width: 150px;
+  }
+}
+
+/* Full-width Savings primary CTA on narrow phones, matching Accounts */
+@media (max-width: 767px) {
+  #root .mobile-app .card-header > .savings-actions {
+    flex: 1 0 100%;
+    width: 100%;
+  }
+  #root .mobile-app .card-header > .savings-actions > .btn {
+    width: 100%;
+  }
+}
+
+/* Give reporting month input clean room on 320px-360px phones */
+@media (max-width: 360px) {
+  #root .mobile-app .header-actions .period-select {
+    font-size: 0.8125rem;
+    padding-inline: 2px;
+  }
+  #root .mobile-app .header-actions .icon-btn {
+    flex: 0 0 36px;
+    min-width: 36px;
+  }
+}
+
+/* Investment summary card inside bottom sheet */
+#root .mobile-app .investment-form-summary {
+  background: var(--surface-muted);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+#root .mobile-app .investment-form-summary h4 {
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--text-secondary);
+  margin: 0 0 2px;
+}
+#root .mobile-app .investment-form-summary-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#root .mobile-app .investment-form-summary-row--total {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-color);
+  font-weight: 700;
+}
+
+/* Subtle hint for auto-suggested categories */
+#root .mobile-app .form-autosuggest-hint {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-accent);
+  font-size: 0.75rem;
+  font-weight: 500;
 }
