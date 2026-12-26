@@ -1,10 +1,10 @@
 import { Suspense, lazy, useCallback, useEffect, useRef } from 'react'
 import SectionFallback from './SectionFallback'
-import ImportWizardSheet from './ImportWizardSheet'
 import { ExpenseIcon, TrendUpIcon } from './Icons'
 import { formatCurrency } from '../utils/currency'
 import { getBottomSheetTitle } from '../config/appRoutes'
 import { useConfirm } from '../contexts/useConfirm'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import { useFirebase } from '../hooks/useFirebase'
 import {
   describeEntryDate,
@@ -26,6 +26,7 @@ const RecurringIncomeForm = lazy(() => import('./RecurringIncomeForm'))
 const InvestmentForm = lazy(() => import('./InvestmentForm'))
 const ReconcileForm = lazy(() => import('./ReconcileForm'))
 const WithdrawFromSavingsForm = lazy(() => import('./WithdrawFromSavingsForm'))
+const ImportWizardSheet = lazy(() => import('./ImportWizardSheet'))
 
 // Sheets added after the shared title map in config/appRoutes.
 const EXTRA_SHEET_TITLES = {
@@ -122,6 +123,9 @@ export default function AppBottomSheet({
       if (closeGuardRef.current === guardedClose) closeGuardRef.current = null
     }
   }, [closeGuardRef, open, guardedClose])
+
+  // Lives here, not in the app shell: this component loads on demand, and the focus trap needs its DOM.
+  useDialogFocus(sheetRef, open, guardedClose)
 
   if (!open) return null
 

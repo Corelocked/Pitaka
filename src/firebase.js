@@ -7,7 +7,6 @@ import {
   persistentMultipleTabManager
 } from 'firebase/firestore'
 import { getAuth } from 'firebase/auth'
-import { getAnalytics, isSupported } from 'firebase/analytics'
 
 // Firebase configuration - Replace with your actual config from Firebase Console
 const firebaseConfig = {
@@ -24,15 +23,18 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig)
 
 if (typeof window !== 'undefined') {
-  isSupported()
-    .then((supported) => {
-      if (supported) {
-        getAnalytics(app)
-      }
-    })
-    .catch(() => {
-      // Ignore analytics startup failures in unsupported environments like native WebViews.
-    })
+  // Analytics is not needed to show the app, so it loads after the page has finished loading.
+  const startAnalytics = () => {
+    import('firebase/analytics')
+      .then(async ({ getAnalytics, isSupported }) => {
+        if (await isSupported()) getAnalytics(app)
+      })
+      .catch(() => {
+        // Ignore analytics startup failures in unsupported environments like native WebViews.
+      })
+  }
+  if (document.readyState === 'complete') startAnalytics()
+  else window.addEventListener('load', startAnalytics, { once: true })
 }
 
 // Initialize Firebase services

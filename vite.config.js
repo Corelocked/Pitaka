@@ -25,6 +25,11 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined
 
+          // Loaded after startup (see src/firebase.js), so keep it out of the eager Firebase chunk.
+          if (/@firebase\/(analytics|installations)\/|firebase\/analytics\//.test(id)) {
+            return 'firebase-analytics'
+          }
+
           if (id.includes('firebase')) {
             return 'firebase'
           }
