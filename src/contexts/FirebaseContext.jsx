@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithCredential, signInWithPopup, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, sendPasswordResetEmail } from 'firebase/auth'
 import { auth } from '../firebase'
 import { getAuthErrorMessage } from '../utils/authErrors'
-import { userProfileService } from '../services/firebaseService'
+import { loadFirestoreServices, userProfileService } from '../services/firestoreServices'
 import { reportAppError } from '../utils/errorReporting'
 
 const FirebaseContext = createContext()
@@ -102,15 +102,19 @@ export function FirebaseProvider({ children }) {
         // Subscribe first: the snapshot is served from the offline cache, so returning users get in
         // without waiting on the network. A missing doc (fresh signup) arrives as null; the plan
         // stays basic until ensureUserProfile creates it and the snapshot fires again.
-        unsubscribeProfile = userProfileService.subscribeToUserProfile(user.uid, (profile) => {
-          if (currentGeneration !== generation) return
-          clearAuthTimeout()
-          setConnectionSlow(false)
-          setUserProfile(profile)
-          setLoading(false)
-        })
-
-        userProfileService.ensureUserProfile(user).catch((err) => {
+        // If Firestore cannot be downloaded, the slow-connection timer ends the loading screen and
+        // useBudget shows the error.
+        loadFirestoreServices().then(() => {
+          if (currentGeneration !== generation) return undefined
+          unsubscribeProfile = userProfileService.subscribeToUserProfile(user.uid, (profile) => {
+            if (currentGeneration !== generation) return
+            clearAuthTimeout()
+            setConnectionSlow(false)
+            setUserProfile(profile)
+            setLoading(false)
+          })
+          return userProfileService.ensureUserProfile(user)
+        }).catch((err) => {
           if (currentGeneration !== generation) return
           reportAppError('auth.ensureUserProfile', err)
         })

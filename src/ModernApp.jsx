@@ -23,6 +23,7 @@ import {
 import { DEFAULT_CURRENCY, formatCurrencySummary, summarizeByCurrency } from './utils/currency'
 import { getLocalDateInputValue, parseLocalDate } from './utils/date'
 import { reportAppError } from './utils/errorReporting'
+import { loadFirestoreServices } from './services/firestoreServices'
 import { getPrimaryDestination } from './utils/navigation'
 import { getTransferType } from './utils/transactions'
 import { PUBLIC_PAGES, PRIVATE_PATHS, pageMetadata, pageSchema, NOINDEX_ROBOTS } from './content/site.mjs'
@@ -47,6 +48,7 @@ function preloadSignedInUi() {
   // A failed preload is retried or reported when the component renders.
   loadDashboard().catch(() => {})
   loadBottomSheet().catch(() => {})
+  loadFirestoreServices().catch(() => {})
 }
 
 // Returning users have a cached summary (cleared on sign-out): fetch their screens while

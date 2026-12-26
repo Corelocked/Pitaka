@@ -30,6 +30,11 @@ export default defineConfig({
             return 'firebase-analytics'
           }
 
+          // Loaded once someone signs in (see src/firestore.js).
+          if (/@firebase\/(firestore|webchannel-wrapper)\/|firebase\/firestore\//.test(id)) {
+            return 'firebase-firestore'
+          }
+
           if (id.includes('firebase')) {
             return 'firebase'
           }

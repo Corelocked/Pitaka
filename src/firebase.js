@@ -1,11 +1,5 @@
 // Firebase configuration and initialization
 import { initializeApp } from 'firebase/app'
-import {
-  getFirestore,
-  initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager
-} from 'firebase/firestore'
 import { getAuth } from 'firebase/auth'
 
 // Firebase configuration - Replace with your actual config from Firebase Console
@@ -37,14 +31,7 @@ if (typeof window !== 'undefined') {
   else window.addEventListener('load', startAnalytics, { once: true })
 }
 
-// Initialize Firebase services
-export const db = typeof window !== 'undefined'
-  ? initializeFirestore(app, {
-      localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager()
-      })
-    })
-  : getFirestore(app)
+// Firestore lives in firestore.js so signed-out pages do not download it.
 export const auth = getAuth(app)
 
 export default app
