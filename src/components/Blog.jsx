@@ -72,6 +72,26 @@ const normalizeBlogText = (value) => String(value || '').trim()
 
 const stripMarkdownBold = (value) => String(value || '').replace(/\*\*/g, '')
 
+const splitTableRow = (line) => line.replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim())
+
+function BlogTable({ rows, label }) {
+  const [header, ...body] = rows
+  return (
+    <div className="public-table-wrap" role="region" aria-label={label} tabIndex={0}>
+      <table>
+        <thead><tr>{header.map((cell) => <th key={cell} scope="col">{cell}</th>)}</tr></thead>
+        <tbody>
+          {body.map((row) => (
+            <tr key={row.join('|')}>
+              {row.map((cell, index) => (index === 0 ? <th key={index} scope="row">{cell}</th> : <td key={index}>{cell}</td>))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 const renderBlogContent = (content) => {
   const lines = String(content || '')
     .split('\n')
@@ -80,6 +100,14 @@ const renderBlogContent = (content) => {
   const elements = []
   let listItems = []
   let listType = null
+  let tableRows = []
+  let lastHeading = ''
+
+  const flushTable = (keyPrefix) => {
+    if (tableRows.length === 0) return
+    elements.push(<BlogTable key={`${keyPrefix}-table`} rows={tableRows} label={lastHeading || 'Table'} />)
+    tableRows = []
+  }
 
   const flushList = (keyPrefix) => {
     if (listItems.length === 0) return
@@ -94,6 +122,14 @@ const renderBlogContent = (content) => {
   }
 
   lines.forEach((line, index) => {
+    if (line.startsWith('|')) {
+      flushList(index)
+      // Skip the | --- | separator row.
+      if (!/^[|\s-]+$/.test(line)) tableRows.push(splitTableRow(line))
+      return
+    }
+    flushTable(index)
+
     if (!line) {
       flushList(index)
       return
@@ -101,7 +137,8 @@ const renderBlogContent = (content) => {
 
     if (/^\*\*[^*]+\*\*$/.test(line)) {
       flushList(index)
-      elements.push(<h2 key={`h-${index}`}>{stripMarkdownBold(line)}</h2>)
+      lastHeading = stripMarkdownBold(line)
+      elements.push(<h2 key={`h-${index}`}>{lastHeading}</h2>)
       return
     }
 
@@ -129,6 +166,7 @@ const renderBlogContent = (content) => {
     elements.push(<p key={`p-${index}`}>{stripMarkdownBold(line)}</p>)
   })
 
+  flushTable('final')
   flushList('final')
   return elements
 }
@@ -189,7 +227,7 @@ export default function Blog({ initialSlug }) {
     applySeo(metadata)
     if (selectedSlug && !selectedPost) removeStructuredData('pitaka-page-schema')
     else setStructuredData('pitaka-page-schema', pageSchema(metadata, { posts: BLOG_POSTS, post: selectedPost }))
-    setArticleMetadata(selectedPost ? { publishedTime: selectedPost.date, modifiedTime: selectedPost.updated || selectedPost.date, section: selectedPost.category, author: 'Pitaka' } : {})
+    setArticleMetadata(metadata.article || {})
     return () => { removeStructuredData('pitaka-page-schema'); setArticleMetadata({}) }
   }, [selectedPost, selectedSlug])
 
@@ -221,7 +259,7 @@ export default function Blog({ initialSlug }) {
       <div className="blog-hero">
         <div className="blog-container">
           <h1>Pitaka Blog</h1>
-          <p>Personal finance tips, budgeting strategies, and money management insights</p>
+          <p>Budgeting guides with worked peso examples: paydays, 13th month pay, savings, and everyday spending</p>
         </div>
       </div>
 
@@ -231,7 +269,7 @@ export default function Blog({ initialSlug }) {
           <article className="blog-featured">
             <div className="blog-featured-content">
               <div className="blog-featured-badge">Featured</div>
-              <h2>{featuredPost.title}</h2>
+              <h2><a href={`/blogs/${featuredPost.slug}`}>{featuredPost.title}</a></h2>
               <p>{featuredPost.excerpt}</p>
               <div className="blog-featured-meta">
                 <span className="blog-category">{featuredPost.category}</span>
@@ -255,7 +293,7 @@ export default function Blog({ initialSlug }) {
                 <span className="blog-category">{post.category}</span>
                 <span className="blog-read-time">{post.readTime}</span>
               </div>
-              <h3 className="blog-card-title">{post.title}</h3>
+              <h2 className="blog-card-title"><a href={`/blogs/${post.slug}`}>{post.title}</a></h2>
               <p className="blog-card-excerpt">{post.excerpt}</p>
               <div className="blog-card-footer">
                 <time className="blog-date" dateTime={post.date}>{new Date(post.date).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })}</time>
@@ -296,11 +334,12 @@ function BlogPost({ post }) {
         <article className="blog-post-content">
           <p className="blog-byline">By Pitaka · General financial education</p>
           {post.updated && <p>Updated <time dateTime={post.updated}>{new Date(post.updated).toLocaleDateString('en-US', { timeZone: 'UTC', dateStyle: 'long' })}</time></p>}
-          <p>{post.excerpt}</p>
+          <section className="blog-answer" aria-label="Short answer"><p>{post.answer}</p></section>
           {renderBlogContent(post.content)}
+          <section aria-label="Common questions"><h2>Common questions</h2>{post.questions.map(item => <div key={item.question}><h3>{item.question}</h3><p>{item.answer}</p></div>)}</section>
           {post.sources?.length > 0 && <section aria-label="Sources"><h2>Sources and further reading</h2><ul>{post.sources.map(source => <li key={source.url}><a href={source.url} rel="noreferrer">{source.title}</a></li>)}</ul></section>}
           <p>Pitaka records and organizes information you enter. It does not connect to banks, move money, or recommend investments. <a href="/features">Explore the tracker’s features</a>.</p>
-          <section aria-label="Related guides"><h2>Related guides</h2><ul>{BLOG_POSTS.filter(item => item.slug !== post.slug).slice(0, 3).map(item => <li key={item.slug}><a href={`/blogs/${item.slug}`}>{item.title}</a></li>)}</ul></section>
+          <section aria-label="Related guides"><h2>Related guides</h2><ul>{post.related.map(getPostFromSlug).filter(Boolean).map(item => <li key={item.slug}><a href={`/blogs/${item.slug}`}>{item.title}</a></li>)}</ul></section>
         </article>
 
       </div>

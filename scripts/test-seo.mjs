@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFile, access } from 'node:fs/promises'
 import vm from 'node:vm'
-import { PUBLIC_PAGES, PRIVATE_PATHS } from '../src/content/site.mjs'
+import { PUBLIC_PAGES, PRIVATE_PATHS, HOME_GUIDES } from '../src/content/site.mjs'
 import { BLOG_POSTS } from '../src/content/blogPosts.mjs'
 
 const config = JSON.parse(await readFile('vercel.json', 'utf8'))
+const firebaseHosting = JSON.parse(await readFile('firebase.json', 'utf8')).hosting
 const sitemap = await readFile('dist/sitemap.xml', 'utf8')
 const rss = await readFile('dist/rss.xml', 'utf8')
 const paths = [...Object.keys(PUBLIC_PAGES), '/blogs', ...BLOG_POSTS.map(post => `/blogs/${post.slug}`)]
@@ -26,6 +27,8 @@ for (const path of paths) {
   assert.equal(canonical.origin, origin)
   assert.equal(canonical.pathname, path)
   assert.match(html, /<meta name="robots" content="index, follow/)
+  // The deletion page embeds the sign-in form, which has its own headings.
+  if (path !== '/delete-account') assert.equal((html.match(/<h1[\s>]/g) || []).length, 1, `${path}: needs exactly one h1`)
   assert.ok(!html.includes('hreflang=') && !html.includes('name="keywords"'), `${path}: unsupported legacy metadata`)
   const body = html.split('<div id="root">')[1]?.split('<noscript>')[0]
   assert.ok(body?.includes('<h1') && body.length > 1000, `${path}: empty app shell`)
@@ -46,13 +49,27 @@ for (const path of paths) {
   if (path !== '/') {
     assert.ok(config.rewrites.some(rule => rule.source === path && rule.destination === `${path}.html`), `${path}: missing hosting route`)
     assert.ok(config.redirects.some(rule => rule.source === `${path}.html` && rule.destination === path), `${path}: missing canonical redirect`)
+    assert.ok(firebaseHosting.rewrites.some(rule => rule.source === path && rule.destination === `${path}.html`), `${path}: missing Firebase route`)
+    assert.ok(firebaseHosting.redirects.some(rule => rule.source === `${path}.html` && rule.destination === path), `${path}: missing Firebase redirect`)
   }
 }
 for (const path of PRIVATE_PATHS) {
   assert.ok(!sitemap.includes(`<loc>${origin}${path}</loc>`), `${path}: private sitemap entry`)
   assert.ok(config.rewrites.some(rule => rule.source === path && rule.destination === '/app-shell.html'), `${path}: wrong shell`)
 }
-for (const post of BLOG_POSTS) assert.ok(rss.includes(`${origin}/blogs/${post.slug}</link>`))
+const slugs = new Set(BLOG_POSTS.map(post => post.slug))
+for (const guide of HOME_GUIDES) assert.ok(slugs.has(guide.slug), `Homepage links to a missing guide: ${guide.slug}`)
+for (const post of BLOG_POSTS) {
+  assert.ok(rss.includes(`${origin}/blogs/${post.slug}</link>`))
+  const html = await readFile(`dist/blogs/${post.slug}.html`, 'utf8')
+  const body = html.split('<div id="root">')[1]
+  // The direct answer comes before the first section, where readers and answer engines look for it.
+  assert.ok(post.answer && body.indexOf(escapeText(post.answer)) > 0, `${post.slug}: missing short answer`)
+  assert.ok(body.indexOf(escapeText(post.answer)) < body.indexOf('<h2'), `${post.slug}: short answer must come first`)
+  for (const item of post.questions) assert.ok(body.includes(escapeText(item.question)) && body.includes(escapeText(item.answer)), `${post.slug}: missing question`)
+  assert.ok(post.related.length && post.related.every(slug => slugs.has(slug) && slug !== post.slug), `${post.slug}: bad related guide`)
+  assert.ok(html.includes(`article:modified_time" content="${post.updated || post.date}"`), `${post.slug}: missing article date`)
+}
 for (const file of ['app-shell.html', '404.html']) {
   const html = await readFile(`dist/${file}`, 'utf8')
   assert.match(html, /name="robots" content="noindex, follow"/)

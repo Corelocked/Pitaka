@@ -123,6 +123,18 @@
         "destination": "/blogs/budgeting-with-multiple-bank-accounts.html"
       },
       {
+        "source": "/blogs/budget-13th-month-pay",
+        "destination": "/blogs/budget-13th-month-pay.html"
+      },
+      {
+        "source": "/blogs/budget-kinsenas-katapusan",
+        "destination": "/blogs/budget-kinsenas-katapusan.html"
+      },
+      {
+        "source": "/blogs/50-30-20-rule-philippines",
+        "destination": "/blogs/50-30-20-rule-philippines.html"
+      },
+      {
         "source": "/login",
         "destination": "/app-shell.html"
       },
@@ -290,6 +302,21 @@
       {
         "source": "/blogs/budgeting-with-multiple-bank-accounts.html",
         "destination": "/blogs/budgeting-with-multiple-bank-accounts",
+        "type": 301
+      },
+      {
+        "source": "/blogs/budget-13th-month-pay.html",
+        "destination": "/blogs/budget-13th-month-pay",
+        "type": 301
+      },
+      {
+        "source": "/blogs/budget-kinsenas-katapusan.html",
+        "destination": "/blogs/budget-kinsenas-katapusan",
+        "type": 301
+      },
+      {
+        "source": "/blogs/50-30-20-rule-philippines.html",
+        "destination": "/blogs/50-30-20-rule-philippines",
         "type": 301
       }
     ]

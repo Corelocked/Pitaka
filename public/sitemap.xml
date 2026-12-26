@@ -1,22 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://pitaka-sigma.vercel.app/</loc></url>
-  <url><loc>https://pitaka-sigma.vercel.app/features</loc></url>
-  <url><loc>https://pitaka-sigma.vercel.app/pricing</loc></url>
-  <url><loc>https://pitaka-sigma.vercel.app/about</loc></url>
+  <url><loc>https://pitaka-sigma.vercel.app/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/features</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/pricing</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/about</loc><lastmod>2026-12-26</lastmod></url>
   <url><loc>https://pitaka-sigma.vercel.app/contact</loc></url>
-  <url><loc>https://pitaka-sigma.vercel.app/help</loc></url>
+  <url><loc>https://pitaka-sigma.vercel.app/help</loc><lastmod>2026-12-26</lastmod></url>
   <url><loc>https://pitaka-sigma.vercel.app/privacy</loc></url>
   <url><loc>https://pitaka-sigma.vercel.app/delete-account</loc></url>
-  <url><loc>https://pitaka-sigma.vercel.app/blogs</loc></url>
-  <url><loc>https://pitaka-sigma.vercel.app/blogs/create-budget-that-works</loc><lastmod>2026-11-02</lastmod></url>
-  <url><loc>https://pitaka-sigma.vercel.app/blogs/increase-savings-rate</loc><lastmod>2026-11-02</lastmod></url>
-  <url><loc>https://pitaka-sigma.vercel.app/blogs/track-spending-guide</loc><lastmod>2026-11-02</lastmod></url>
-  <url><loc>https://pitaka-sigma.vercel.app/blogs/investment-mistakes-avoided</loc><lastmod>2026-11-02</lastmod></url>
-  <url><loc>https://pitaka-sigma.vercel.app/blogs/emergency-fund-guide</loc><lastmod>2026-11-02</lastmod></url>
-  <url><loc>https://pitaka-sigma.vercel.app/blogs/how-to-budget-with-irregular-income</loc></url>
-  <url><loc>https://pitaka-sigma.vercel.app/blogs/sinking-funds-for-beginners</loc></url>
-  <url><loc>https://pitaka-sigma.vercel.app/blogs/track-shared-expenses-with-partner</loc></url>
-  <url><loc>https://pitaka-sigma.vercel.app/blogs/budgeting-with-multiple-bank-accounts</loc></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs/budget-13th-month-pay</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs/budget-kinsenas-katapusan</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs/50-30-20-rule-philippines</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs/create-budget-that-works</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs/increase-savings-rate</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs/track-spending-guide</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs/investment-mistakes-avoided</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs/emergency-fund-guide</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs/how-to-budget-with-irregular-income</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs/sinking-funds-for-beginners</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs/track-shared-expenses-with-partner</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://pitaka-sigma.vercel.app/blogs/budgeting-with-multiple-bank-accounts</loc><lastmod>2026-12-26</lastmod></url>
   <url><loc>https://pitaka-sigma.vercel.app/privacy-policy.html</loc></url>
 </urlset>

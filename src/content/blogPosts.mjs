@@ -1,5 +1,156 @@
 export const BLOG_POSTS = [
   {
+    id: 10,
+    title: "13th Month Pay: How to Compute It and Budget It",
+    slug: "budget-13th-month-pay",
+    excerpt: "Compute your 13th month pay in the Philippines, check the PHP 90,000 tax limit, and split the money before holiday spending starts, with worked examples.",
+    category: "Philippine Pay",
+    date: "2026-12-26",
+    readTime: "3 min read",
+    featured: false,
+    sources: [
+      {"title":"DOLE Labor Advisory No. 21, Series of 2026 — Payment of Thirteenth Month Pay (PDF)","url":"https://dole.gov.ph/php_assets/uploads/2026/11/LA-21-26-Guidelines-on-the-Payment-of-Thirteenth-Month-Pay.pdf"},
+      {"title":"Presidential Decree No. 851","url":"https://lawphil.net/statutes/presdecs/pd1975/pd_851_1975.html"},
+      {"title":"Republic Act No. 10963 (TRAIN), Section 32(B)(7)(e)","url":"https://lawphil.net/statutes/repacts/ra2017/ra_10963_2017.html"}
+    ],
+    answer: "13th month pay is your total basic salary earned during the calendar year divided by 12. Private employers must pay it by December 24. If you earned PHP 25,000 in basic salary every month, it is PHP 25,000; if you worked only six of those months, it is PHP 12,500.",
+    questions: [
+      {"question":"Is 13th month pay taxable in the Philippines?","answer":"Only the part above the limit. 13th month pay and other benefits, such as a Christmas bonus, are added together, and up to PHP 90,000 of the total is excluded from taxable income."},
+      {"question":"Do I get 13th month pay if I resigned?","answer":"Rank-and-file private employees who worked at least one month in the calendar year are generally entitled to a proportionate amount: basic salary earned that year divided by 12. Ask your employer when it will be released with your final pay."},
+      {"question":"Is 13th month pay the same as a Christmas bonus?","answer":"No. 13th month pay is required by law for covered employees. A Christmas bonus is an additional benefit that depends on company policy or your contract."}
+    ],
+    related: ["budget-kinsenas-katapusan","sinking-funds-for-beginners","emergency-fund-guide"],
+    content: `This guide covers rank-and-file employees in the private sector. Government employees follow separate rules.
+
+**How to compute 13th month pay**
+Add the basic salary you actually earned from January to December, then divide by 12.
+
+| Situation | Basic salary earned | 13th month pay |
+| --- | --- | --- |
+| PHP 25,000 a month, full year | PHP 300,000 | PHP 25,000 |
+| PHP 25,000 a month, hired in July | PHP 150,000 | PHP 12,500 |
+| PHP 18,000 a month, full year | PHP 216,000 | PHP 18,000 |
+
+**What counts as basic salary**
+Overtime, holiday and night differential pay, cost-of-living allowance, and cashed-out leave are generally left out unless your employer treats them as part of basic salary. Unpaid absences lower the basic salary you earned, so they lower the result too.
+
+**Check the tax limit**
+13th month pay shares one PHP 90,000 limit with other benefits. If you receive PHP 70,000 in 13th month pay and a PHP 30,000 bonus, the total is PHP 100,000, and PHP 10,000 of it is taxable.
+
+**Split it before you spend it**
+Decide where the money goes before it arrives. This is an example for PHP 25,000, not a recommended split:
+
+| Purpose | Amount |
+| --- | --- |
+| Gifts, Noche Buena, and travel | PHP 8,000 |
+| Known costs next year, such as tuition or insurance | PHP 7,000 |
+| Debt payment | PHP 5,000 |
+| Emergency fund | PHP 5,000 |
+
+**Record it as its own income**
+Enter 13th month pay separately from your regular salary so December does not make your normal month look larger than it is. In Pitaka, record it as income, then add the amounts you set aside to your savings goals.
+
+**If it has not been paid**
+Ask your employer or HR for the computation in writing. The Department of Labor and Employment (DOLE) handles questions and complaints about unpaid 13th month pay.`
+  },
+  {
+    id: 11,
+    title: "Kinsenas at Katapusan: How to Budget a Twice-a-Month Salary",
+    slug: "budget-kinsenas-katapusan",
+    excerpt: "Budget a salary paid on the 15th and 30th by matching each bill to a payday, with a PHP 30,000 example and a plan for the days before sweldo.",
+    category: "Philippine Pay",
+    date: "2026-12-26",
+    readTime: "3 min read",
+    featured: false,
+    answer: "To budget a salary paid on the 15th and 30th, assign every bill to the payday that comes before its due date, split large bills such as rent across both paydays, and divide what is left by the number of days until the next sweldo.",
+    questions: [
+      {"question":"What does kinsenas at katapusan mean?","answer":"It is the common Filipino term for being paid twice a month: on the 15th (kinsenas) and at the end of the month (katapusan)."},
+      {"question":"Is being paid twice a month the same as every two weeks?","answer":"No. Twice a month gives 24 paydays a year. Every two weeks gives 26, so two months of the year have a third payday."},
+      {"question":"Can Pitaka schedule kinsenas income?","answer":"Yes, with Pitaka Pro. Recurring income has a twice-a-month schedule for the 15th and the last day of the month. Category budgets in Pitaka are monthly. On the free plan, you can record each payday yourself."}
+    ],
+    related: ["50-30-20-rule-philippines","budget-13th-month-pay","create-budget-that-works"],
+    content: `A monthly budget can balance on paper and still run out on the 12th. When pay arrives twice a month, timing matters as much as the total.
+
+**1. List each bill with its due date**
+Write down the amount and the day it is due. Include rent, electricity, water, internet, loans, and money you send to family.
+
+**2. Match each bill to a payday**
+Bills due from the 16th to the end of the month come from the 15th payday. Bills due from the 1st to the 15th come from the end-of-month payday.
+
+**3. Even out the two halves**
+Rent often makes one cutoff much tighter than the other. Set aside half of it from each payday so neither one carries the whole amount.
+
+**4. Work through an example**
+Take-home pay is PHP 30,000, received as PHP 15,000 twice a month. Rent of PHP 8,000 is due on the 5th, so half is reserved on each payday.
+
+| Item | 15th payday | End-of-month payday |
+| --- | --- | --- |
+| Rent (half each) | PHP 4,000 | PHP 4,000 |
+| Electricity and water | PHP 2,500 | — |
+| Internet and load | — | PHP 1,500 |
+| Family support | PHP 1,500 | PHP 1,500 |
+| Savings | PHP 1,000 | PHP 2,000 |
+| Food, transport, and everything else | PHP 6,000 | PHP 6,000 |
+| Total | PHP 15,000 | PHP 15,000 |
+
+The amounts are illustrative. Replace them with your own bills.
+
+**5. Turn the remainder into a daily amount**
+With PHP 6,000 for about 15 days, you have PHP 400 a day for food, transport, and everything else. If you spend PHP 700 on Saturday, you know the next few days need to be lighter.
+
+**6. Check before petsa de peligro**
+Look at your balance about five days before the next payday. Finding a shortfall early gives you more choices than finding it the night before.
+
+**7. Build half a month of buffer**
+Once one full cutoff of expenses is saved, a bill that arrives early or a late payday no longer breaks the plan.`
+  },
+  {
+    id: 12,
+    title: "The 50/30/20 Rule in Pesos: Examples for Philippine Salaries",
+    slug: "50-30-20-rule-philippines",
+    excerpt: "See the 50/30/20 budget rule in Philippine pesos for take-home pay from PHP 20,000 to PHP 50,000, and how to adjust it when essentials take more than half.",
+    category: "Budgeting",
+    date: "2026-12-26",
+    readTime: "2 min read",
+    featured: false,
+    answer: "The 50/30/20 rule splits take-home pay into 50% needs, 30% wants, and 20% savings or debt payments. On PHP 30,000 a month, that is PHP 15,000 for needs, PHP 9,000 for wants, and PHP 6,000 for savings or debt.",
+    questions: [
+      {"question":"Is the 50/30/20 rule based on gross or net salary?","answer":"Use net, or take-home, pay: what you receive after tax, SSS, PhilHealth, and Pag-IBIG deductions."},
+      {"question":"What if my needs are more than 50% of my salary?","answer":"Change the percentages. A 70/15/15 split on PHP 20,000 is PHP 14,000 for needs, PHP 3,000 for wants, and PHP 3,000 for savings. A smaller amount you can keep up is more useful than a target you miss every month."},
+      {"question":"Is money I send to my family a need or a want?","answer":"If your family relies on it for essentials and you send it every month, treat it as a need. Budget occasional gifts under wants."}
+    ],
+    related: ["create-budget-that-works","budget-kinsenas-katapusan","increase-savings-rate"],
+    content: `The rule is a starting point for comparing your spending with a simple plan. It is not a standard you have to meet.
+
+**50/30/20 examples in pesos**
+
+| Monthly take-home pay | Needs (50%) | Wants (30%) | Savings or debt (20%) |
+| --- | --- | --- | --- |
+| PHP 20,000 | PHP 10,000 | PHP 6,000 | PHP 4,000 |
+| PHP 25,000 | PHP 12,500 | PHP 7,500 | PHP 5,000 |
+| PHP 30,000 | PHP 15,000 | PHP 9,000 | PHP 6,000 |
+| PHP 40,000 | PHP 20,000 | PHP 12,000 | PHP 8,000 |
+| PHP 50,000 | PHP 25,000 | PHP 15,000 | PHP 10,000 |
+
+If you are paid twice a month, halve each figure for a cutoff.
+
+**What goes in each group**
+- Needs: rent, groceries, commuting, utilities, medicine, and minimum loan payments
+- Wants: eating out, streaming, shopping, and trips
+- Savings or debt: emergency fund, savings goals, and loan payments above the minimum
+
+**When the split does not fit**
+Rent, transport, and family support can take more than half of a salary. Record one month of real spending, see what share your needs take, and set the other two groups from what is left.
+
+**Try it with your own records**
+1. Write down last month’s take-home pay
+2. Mark each expense as a need, a want, or savings
+3. Divide each total by your take-home pay
+4. Pick one group to change next month
+
+In Pitaka, record expenses by category and set a monthly budget for each one. You decide which categories count as needs or wants.`
+  },
+  {
     id: 1,
     title: "How to Create a Budget That Fits Your Month",
     slug: "create-budget-that-works",
@@ -9,7 +160,13 @@ export const BLOG_POSTS = [
     readTime: "2 min read",
     featured: true,
     sources: [{"title":"Consumer.gov — Making a Budget","url":"https://consumer.gov/your-money/making-budget"}],
-    updated: "2026-11-02",
+    updated: "2026-12-26",
+    answer: "To create a monthly budget, list your take-home income, subtract bills and essentials by due date, set aside an amount for goals, and give each remaining peso a category. Then compare the plan with what you actually spend.",
+    questions: [
+      {"question":"How do I start a budget if I have never tracked spending?","answer":"Record every expense for one month first, without setting limits. Use those totals as your first category budgets, then adjust them the following month."},
+      {"question":"How often should I review a budget?","answer":"A short weekly check and a longer review at month end suit most people. The weekly check catches missing entries while you still remember them."}
+    ],
+    related: ["50-30-20-rule-philippines","budget-kinsenas-katapusan","track-spending-guide"],
     content: `A budget connects the money available this month with the expenses and goals you need to cover. Start with your actual records rather than a fixed percentage split.
 
 **1. List income you can use**
@@ -37,7 +194,13 @@ Check which estimates were wrong, what remains unpaid, and which costs are comin
     readTime: "2 min read",
     featured: false,
     sources: [{"title":"CFPB — An essential guide to building an emergency fund","url":"https://www.consumerfinance.gov/an-essential-guide-to-building-an-emergency-fund/"}],
-    updated: "2026-11-02",
+    updated: "2026-12-26",
+    answer: "To save more consistently, name the goal, choose an amount you can afford after bills, schedule it just after payday, and compare planned with actual contributions each month.",
+    questions: [
+      {"question":"How do I calculate my savings rate?","answer":"Divide the amount you saved in a period by your take-home income for the same period, then multiply by 100. Saving PHP 3,000 from PHP 30,000 is a 10% savings rate."},
+      {"question":"Should I save before or after paying bills?","answer":"Set aside the savings amount on payday, but only after checking that the bills due before your next payday are covered."}
+    ],
+    related: ["emergency-fund-guide","budget-13th-month-pay","sinking-funds-for-beginners"],
     content: `A savings plan should fit the money left after your commitments. These seven checks can help you decide what is practical; none guarantees a particular result.
 
 **1. Name the goal**
@@ -71,7 +234,13 @@ Compare planned contributions with actual contributions. If you use savings for 
     readTime: "2 min read",
     featured: false,
     sources: [{"title":"Consumer.gov — Making a Budget","url":"https://consumer.gov/your-money/making-budget"}],
-    updated: "2026-11-02",
+    updated: "2026-12-26",
+    answer: "To track spending across cash, GCash, Maya, and bank accounts, give each one its own account label, record each purchase once from the account that paid for it, and record cash-ins and withdrawals as transfers, not expenses.",
+    questions: [
+      {"question":"Is a GCash cash-in an expense?","answer":"No. Moving money from a bank to GCash is a transfer because you still have it. Record an expense when you pay for something, and record any cash-in fee as its own expense."},
+      {"question":"Does Pitaka import GCash or Maya transactions?","answer":"No. You enter transactions yourself. An account in Pitaka can be labelled GCash or Maya, but it is not connected to that service."}
+    ],
+    related: ["budgeting-with-multiple-bank-accounts","create-budget-that-works","budget-kinsenas-katapusan"],
     content: `Spending records are useful when they capture the same transactions consistently. You can start with a notebook or spreadsheet; the workflow below also works in Pitaka.
 
 **Set up account labels**
@@ -102,7 +271,13 @@ Choose a review time you can keep. Export a copy when you need to review the rec
     readTime: "2 min read",
     featured: false,
     sources: [{"title":"Investor.gov — Asset Allocation and Diversification","url":"https://www.investor.gov/introduction-investing/getting-started/asset-allocation"},{"title":"Investor.gov — How Fees and Expenses Affect Your Investment Portfolio","url":"https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/investor-bulletins/updated"}],
-    updated: "2026-11-02",
+    updated: "2026-12-26",
+    answer: "A useful investment record shows what you put in, what you took out, the fees you paid, and the date of each valuation. Without those, a rising balance can look like a gain when it is only a new deposit.",
+    questions: [
+      {"question":"Does diversification prevent losses?","answer":"No. Diversification spreads your exposure across different investments, but the value of the whole portfolio can still fall."},
+      {"question":"Can Pitaka buy or sell investments?","answer":"No. Pitaka Pro stores the investment records you enter. It does not place trades, fetch your holdings, or recommend investments."}
+    ],
+    related: ["increase-savings-rate","emergency-fund-guide","budgeting-with-multiple-bank-accounts"],
     content: `An investment tracker organizes records. It cannot determine whether an investment is suitable for you or predict what it will return. Pitaka Pro lets you record investments; it does not place trades or give investment recommendations.
 
 **Keep the purpose and timeframe clear**
@@ -133,7 +308,13 @@ Past results do not establish what happens next. This guide is general education
     readTime: "2 min read",
     featured: false,
     sources: [{"title":"CFPB — An essential guide to building an emergency fund","url":"https://www.consumerfinance.gov/an-essential-guide-to-building-an-emergency-fund/"}],
-    updated: "2026-11-02",
+    updated: "2026-12-26",
+    answer: "An emergency fund is money kept for unexpected costs or lost income. Start with a small first target you can reach, keep it somewhere easy to access, and choose a larger target based on your essential monthly expenses.",
+    questions: [
+      {"question":"How do I work out an emergency fund target?","answer":"Add up your essential monthly costs, such as housing, food, transport, and minimum debt payments, then multiply by the number of months you want covered. PHP 15,000 of essentials for three months is PHP 45,000."},
+      {"question":"Is an emergency fund the same as a sinking fund?","answer":"No. A sinking fund is for a cost you know is coming, such as tuition. An emergency fund is for costs you cannot predict."}
+    ],
+    related: ["sinking-funds-for-beginners","increase-savings-rate","budget-13th-month-pay"],
     content: `An emergency fund is money set aside for unexpected costs or interruptions to income. The right size depends on your expenses, support available, income stability, and other circumstances.
 
 **Separate the unexpected from the planned**
@@ -163,6 +344,13 @@ Update the balance and consider a new contribution plan that fits current income
     date: "2026-04-03",
     readTime: "3 min read",
     featured: false,
+    updated: "2026-12-26",
+    answer: "To budget with irregular income, plan around your lowest normal month, cover essentials first, and hold the extra from strong months in a buffer that pays for weaker ones.",
+    questions: [
+      {"question":"What income should freelancers use for a budget?","answer":"Use the lowest realistic month from the last 6 to 12 months, not the average or the best month. Assign anything above it only after the money arrives."},
+      {"question":"How large should an income buffer be?","answer":"One month of essential expenses is a practical first target, because it lets you pay this month’s bills with money you already have."}
+    ],
+    related: ["emergency-fund-guide","sinking-funds-for-beginners","create-budget-that-works"],
     content: `Budgeting with irregular income requires a different system. If your pay changes every month, the goal is stability first and optimization second.
 
 **Why Irregular Income Feels So Hard**
@@ -254,6 +442,13 @@ If income is irregular, your budget should be conservative, cash-based, and buff
     date: "2026-04-03",
     readTime: "2 min read",
     featured: false,
+    updated: "2026-12-26",
+    answer: "A sinking fund is money saved in small amounts for a known future cost. Divide the total by the number of months until you need it: PHP 12,000 due in eight months is PHP 1,500 a month.",
+    questions: [
+      {"question":"What is the difference between a sinking fund and savings?","answer":"A sinking fund has a specific purpose, amount, and date. General savings may have none of these. Both can sit in the same bank account if you track them separately."},
+      {"question":"What should my first sinking fund be for?","answer":"Choose the next large bill you already know about, such as tuition, insurance, or holiday spending."}
+    ],
+    related: ["emergency-fund-guide","budget-13th-month-pay","how-to-budget-with-irregular-income"],
     content: `A sinking fund is money you set aside gradually for a future expense you know is coming. It is one of the simplest tools for making a budget feel realistic.
 
 **Why Sinking Funds Matter**
@@ -335,6 +530,13 @@ Sinking funds make a budget more truthful. They are not extra complexity. They a
     date: "2026-04-03",
     readTime: "2 min read",
     featured: false,
+    updated: "2026-12-26",
+    answer: "To track shared expenses with a partner, agree which costs are shared, choose one split rule, record who paid for each purchase, and settle the difference on a fixed schedule.",
+    questions: [
+      {"question":"How do you split expenses by income?","answer":"Divide each person’s income by the combined income. With incomes of PHP 30,000 and PHP 20,000, the shares are 60% and 40%, so a PHP 10,000 bill is split PHP 6,000 and PHP 4,000."},
+      {"question":"How often should couples settle shared expenses?","answer":"Pick a schedule and keep it. Weekly suits a tight budget; monthly can work when both people have a cash buffer."}
+    ],
+    related: ["create-budget-that-works","budgeting-with-multiple-bank-accounts","budget-kinsenas-katapusan"],
     content: `Shared expenses get messy when the system is vague. The problem is usually not math. It is ambiguity.
 
 **What Usually Goes Wrong**
@@ -430,6 +632,13 @@ Shared expense tracking works best when it is explicit, repeatable, and boring. 
     date: "2026-04-03",
     readTime: "2 min read",
     featured: false,
+    updated: "2026-12-26",
+    answer: "To budget with several bank accounts, give each account one job, such as bills, daily spending, or savings, and record movements between them as transfers so the same money is not counted twice.",
+    questions: [
+      {"question":"How many bank accounts do I need for budgeting?","answer":"As many as you have separate jobs for. Two, one for bills and one for daily spending, is a simple start. Check maintaining balances and fees before opening more."},
+      {"question":"Do transfers between my own accounts count as spending?","answer":"No. A transfer changes where your money is, not how much you have. Only a transfer fee is an expense."}
+    ],
+    related: ["track-spending-guide","sinking-funds-for-beginners","track-shared-expenses-with-partner"],
     content: `Multiple bank accounts can either create clarity or confusion. The difference is whether each account has a purpose.
 
 **Why People Use More Than One Account**

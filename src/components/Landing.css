@@ -733,3 +733,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.landing-guide-list { margin: 12px 0 0; padding: 0; list-style: none; }
+.landing-guide-list a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text-accent); font-weight: 600; text-underline-offset: 3px; }
+/* Long words such as "Philippines" must not widen the page at 200% text on small phones. */
+.landing-hero-layout > * { min-width: 0; }
+.landing-hero-copy h1 { overflow-wrap: anywhere; }
+.landing-blog-shell > .landing-btn { flex: none; }
