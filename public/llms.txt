@@ -14,6 +14,9 @@ Pro adds recurring income, subscription tracking, investment tracking, and the f
 ## Does Pitaka connect to my bank, GCash, or Maya?
 No. You enter records yourself. You can label an account for a bank or e-wallet, but Pitaka does not access that account, transfer money, or automatically import its transactions.
 
+## Can I budget by kinsenas in Pitaka?
+Category budgets are monthly. With Pro, recurring income can follow a twice-a-month schedule on the 15th and the last day of the month. On the free plan, record each payday yourself.
+
 ## Is Pitaka available on Android?
 The website is available now. The Android app is currently in Google Play closed testing for selected testers; it is not yet a public Play Store release.
 
@@ -22,6 +25,9 @@ After signing in and loading your records, cached data and queued changes can su
 
 ## Can I export or delete my data?
 You can export records and download a backup from More. Delete individual records in their section, or use Delete account & data to remove your account and associated cloud finance records.
+
+## Is this the same as other apps called Pitaka?
+No. Pitaka is the Filipino word for wallet, and unrelated apps and products use the name too. This Pitaka is the web-based budget and expense tracker at pitaka-sigma.vercel.app.
 
 ## Public sources
 - [Pitaka — Budget & Expense Tracker for the Philippines](https://pitaka-sigma.vercel.app/): Track expenses, income, accounts, budgets, and savings goals with Pitaka. Free PHP and USD tracking on the web, with an optional one-time Pro upgrade.
@@ -33,6 +39,9 @@ You can export records and download a backup from More. Delete individual record
 - [Privacy & Data Controls | Pitaka](https://pitaka-sigma.vercel.app/privacy): Understand Pitaka’s account privacy, manual finance records, data exports, deletion options, and service providers. Read the full privacy policy.
 - [Delete Your Pitaka Account or Selected Data](https://pitaka-sigma.vercel.app/delete-account): Delete selected finance records or permanently remove your Pitaka account and associated cloud data. Review deletion steps, retained data, and support options.
 - [Budgeting & Personal Finance Guides | Pitaka Blog](https://pitaka-sigma.vercel.app/blogs): Practical guides to recording expenses, planning a budget, building savings, and organizing accounts. Published by Pitaka with sources and worked examples.
+- [13th Month Pay: How to Compute It and Budget It | Pitaka Blog](https://pitaka-sigma.vercel.app/blogs/budget-13th-month-pay): Compute your 13th month pay in the Philippines, check the PHP 90,000 tax limit, and split the money before holiday spending starts, with worked examples.
+- [Kinsenas at Katapusan: How to Budget a Twice-a-Month Salary | Pitaka Blog](https://pitaka-sigma.vercel.app/blogs/budget-kinsenas-katapusan): Budget a salary paid on the 15th and 30th by matching each bill to a payday, with a PHP 30,000 example and a plan for the days before sweldo.
+- [The 50/30/20 Rule in Pesos: Examples for Philippine Salaries | Pitaka Blog](https://pitaka-sigma.vercel.app/blogs/50-30-20-rule-philippines): See the 50/30/20 budget rule in Philippine pesos for take-home pay from PHP 20,000 to PHP 50,000, and how to adjust it when essentials take more than half.
 - [How to Create a Budget That Fits Your Month | Pitaka Blog](https://pitaka-sigma.vercel.app/blogs/create-budget-that-works): Build a monthly budget from your income, bills, and everyday spending, with a worked Philippine peso example and a simple review routine.
 - [Seven Ways to Review Your Savings Plan | Pitaka Blog](https://pitaka-sigma.vercel.app/blogs/increase-savings-rate): Review your cash flow, recurring costs, and savings goals without relying on guaranteed savings claims or a one-size-fits-all target.
 - [How to Track Spending Across Cash, Banks, and E-Wallets | Pitaka Blog](https://pitaka-sigma.vercel.app/blogs/track-spending-guide): Keep a manual record of spending across cash, bank accounts, and e-wallets, reconcile balances, and avoid counting transfers twice.
@@ -44,4 +53,4 @@ You can export records and download a backup from More. Delete individual record
 - [Budgeting With Multiple Bank Accounts: A Simple System That Still Works | Pitaka Blog](https://pitaka-sigma.vercel.app/blogs/budgeting-with-multiple-bank-accounts): Use multiple bank accounts without losing control by assigning each account a job and tracking transfers intentionally.
 - [Privacy policy](https://pitaka-sigma.vercel.app/privacy-policy.html)
 
-Product information reviewed 2026-11-02. These files are optional summaries; the linked pages are the sources.
+Product information reviewed 2026-12-26. These files are optional summaries; the linked pages are the sources.

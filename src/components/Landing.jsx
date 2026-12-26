@@ -2,7 +2,7 @@ import './Landing.css'
 import { useEffect } from 'react'
 import ContactForm from './ContactForm'
 import { applySeo, removeStructuredData, setStructuredData } from '../utils/seo'
-import { FAQS as faqs, pageMetadata, pageSchema } from '../content/site.mjs'
+import { FAQS as faqs, HOME_GUIDES, pageMetadata, pageSchema } from '../content/site.mjs'
 import { PublicHeader, PublicFooter } from './PublicNavigation'
 import {
   ExpenseIcon,
@@ -16,32 +16,32 @@ import {
 const featureCards = [
   {
     icon: ExpenseIcon,
-    title: 'Expense Tracking',
-    description: 'Capture daily spending with categories that make pressure points obvious before they become habits.'
+    title: 'Expense tracking',
+    description: 'Record each expense with its date, category, and account, then search or filter your history.'
   },
   {
     icon: IncomeIcon,
-    title: 'Income Management',
-    description: 'See how money enters your system and compare earnings against spending in one running view.'
+    title: 'Income tracking',
+    description: 'Record salary, freelance, and other income, and compare it with your spending for the month.'
   },
   {
     icon: WalletIcon,
-    title: 'Multi-Wallet View',
-    description: 'Keep cash, banks, e-wallets, and cards organized without losing the full picture.'
+    title: 'Cash, bank, and e-wallet accounts',
+    description: 'Label accounts for cash, banks, cards, GCash, or Maya and see every balance together. You enter the records; nothing connects to your accounts.'
   },
   {
     icon: TrendUpIcon,
-    title: 'Savings And Wealth',
-    description: 'Track goals and investments side by side so growth feels measurable, not abstract.'
+    title: 'Savings goals',
+    description: 'Set a target, record contributions and withdrawals, and see how much is left. Investment tracking is available with Pro.'
   },
   {
     icon: ChartIcon,
-    title: 'Budget Clarity',
-    description: 'Use visual summaries to understand where the month is drifting and where it is holding.'
+    title: 'Monthly category budgets',
+    description: 'Set a limit for each category and see what you have spent and what remains this month.'
   },
   {
     icon: ActivityIcon,
-    title: 'Cross-Platform Access',
+    title: 'Web app, Android in testing',
     description: 'Use the website now. The Android app is currently in closed testing for selected testers.'
   }
 ]
@@ -54,7 +54,7 @@ const proofPoints = [
 
 const benefitColumns = [
   {
-    eyebrow: 'What stays simple',
+    eyebrow: 'Recording',
     items: [
       'Quick income, expense, and transfer logging',
       'Clean views for accounts, categories, and trends',
@@ -62,11 +62,11 @@ const benefitColumns = [
     ]
   },
   {
-    eyebrow: 'What gets stronger',
+    eyebrow: 'Reviewing',
     items: [
-      'A sharper sense of monthly cash movement',
-      'Better visibility into spending pressure',
-      'A calmer workflow for planning goals and savings'
+      'See income against spending each month',
+      'Spot categories close to or over budget',
+      'Follow progress toward savings goals'
     ]
   }
 ]
@@ -111,8 +111,8 @@ export default function Landing({ onOpenAuthRoute }) {
         <div className="landing-container">
           <div className="landing-hero-layout">
             <div className="landing-hero-copy">
-              <span className="landing-eyebrow">Private Finance Workspace</span>
-              <h1>Budget with more control and less noise.</h1>
+              <span className="landing-eyebrow">Budget with more control and less noise</span>
+              <h1>{pageMetadata('/').heading}</h1>
               <p className="landing-hero-description">
                 Pitaka is a personal finance and budget tracker for individuals and households. Record expenses, income, accounts, and savings goals in Philippine pesos or US dollars, then review your month in one place.
               </p>
@@ -164,10 +164,10 @@ export default function Landing({ onOpenAuthRoute }) {
       <section className="landing-features" id="features">
         <div className="landing-container">
           <div className="landing-section-heading">
-            <span className="landing-eyebrow">Core Surface</span>
-            <h2>Everything arranged around real financial decisions</h2>
+            <span className="landing-eyebrow">Features</span>
+            <h2>What you can track with Pitaka</h2>
             <p>
-              The product is built to make everyday money review faster, more legible, and less fragmented across tools.
+              Income, expenses, accounts, budgets, and savings goals are free in Philippine pesos and US dollars. Pro is an optional one-time upgrade.
             </p>
           </div>
 
@@ -188,15 +188,15 @@ export default function Landing({ onOpenAuthRoute }) {
       <section className="landing-editorial-band" id="about">
         <div className="landing-container landing-editorial-layout">
           <div className="landing-editorial-copy">
-            <span className="landing-eyebrow">Why It Feels Different</span>
-            <h2>A calmer operating view for your money</h2>
+            <span className="landing-eyebrow">How it works</span>
+            <h2>Track your money without linking a bank</h2>
             <p>
-              Instead of scattering budgets, balances, transactions, and goals across disconnected screens, Pitaka keeps them in one flow. You review what changed, what is drifting, and what still has room.
+              Add your accounts, record income and expenses as they happen, and set a budget for each category. Pitaka adds up your entries so you can see your balances, spending, and remaining budget in one place.
             </p>
           </div>
           <div className="landing-editorial-note">
             <p>
-              Designed for people who want a modern finance tracker without the clutter of a full banking app.
+              Pitaka never asks for your bank or e-wallet login. It does not hold, send, or lend money.
             </p>
           </div>
         </div>
@@ -206,7 +206,7 @@ export default function Landing({ onOpenAuthRoute }) {
         <div className="landing-container">
           <div className="landing-section-heading">
             <span className="landing-eyebrow">Why Pitaka</span>
-            <h2>Useful on day one, deeper as your system matures</h2>
+            <h2>Simple to record, easy to review</h2>
           </div>
 
           <div className="landing-benefits-columns">
@@ -228,7 +228,7 @@ export default function Landing({ onOpenAuthRoute }) {
         <div className="landing-container">
           <div className="landing-section-heading">
             <span className="landing-eyebrow">Questions</span>
-            <h2>What people usually ask first</h2>
+            <h2>Common questions about Pitaka</h2>
           </div>
 
           <div className="landing-faq-grid">
@@ -261,8 +261,8 @@ export default function Landing({ onOpenAuthRoute }) {
         <div className="landing-container landing-cta-shell">
           <div>
             <span className="landing-eyebrow">Start Now</span>
-            <h2>Ready to take control?</h2>
-            <p>Start managing your finances with a cleaner system and a sharper monthly view.</p>
+            <h2>Start tracking your budget for free</h2>
+            <p>Create an account, add your first balance, and record today’s expenses.</p>
           </div>
           <button onClick={() => openAuthRoute('signup')} className="landing-btn landing-btn-primary landing-btn-lg">
             Create free account
@@ -273,12 +273,14 @@ export default function Landing({ onOpenAuthRoute }) {
       <section className="landing-blog-teaser">
         <div className="landing-container landing-blog-shell">
           <div>
-            <span className="landing-eyebrow">Read More</span>
-            <h2>Financial insights from Pitaka</h2>
-            <p>Tips, strategies, and grounded thinking to help you manage money with more discipline.</p>
+            <span className="landing-eyebrow">Guides</span>
+            <h2>Budgeting guides for everyday money in the Philippines</h2>
+            <ul className="landing-guide-list">
+              {HOME_GUIDES.map(({ slug, title }) => <li key={slug}><a href={`/blogs/${slug}`}>{title}</a></li>)}
+            </ul>
           </div>
           <a href="/blogs" className="landing-btn landing-btn-secondary landing-btn-lg">
-            Read guides
+            See all guides
           </a>
         </div>
       </section>

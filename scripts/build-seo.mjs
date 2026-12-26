@@ -37,7 +37,12 @@ try {
 <meta name="twitter:title" content="${escape(metadata.title)}">
 <meta name="twitter:description" content="${escape(metadata.description)}">
 <meta name="twitter:image" content="${absoluteUrl('/pitaka-social-share.png')}">
-${schema ? `<script id="pitaka-page-schema" type="application/ld+json">${JSON.stringify(schema).replace(/</g, '\\u003c')}</script>` : ''}`
+<meta name="twitter:image:alt" content="Pitaka personal finance app">
+${metadata.article ? `<meta property="article:published_time" content="${metadata.article.publishedTime}">
+<meta property="article:modified_time" content="${metadata.article.modifiedTime}">
+<meta property="article:section" content="${escape(metadata.article.section)}">
+<meta property="article:author" content="${escape(metadata.article.author)}">
+` : ''}${schema ? `<script id="pitaka-page-schema" type="application/ld+json">${JSON.stringify(schema).replace(/</g, '\\u003c')}</script>` : ''}`
     return template.replace(/<!-- seo:start -->[\s\S]*?<!-- seo:end -->/, head)
       .replace('</head>', `${styles}\n</head>`)
       .replace('<div id="root"></div>', `<div id="root">${content}</div>`)
@@ -54,11 +59,11 @@ ${schema ? `<script id="pitaka-page-schema" type="application/ld+json">${JSON.st
   const privacyPolicy = (await readFile('public/privacy-policy.html', 'utf8')).replace(/rel="canonical" href="[^"]+"/, `rel="canonical" href="${escape(absoluteUrl('/privacy-policy.html'))}"`)
   await writeFile('dist/privacy-policy.html', privacyPolicy)
 
-  const urls = [...pages.map(page => ({ path: page.path, updated: BLOG_POSTS.find(post => page.path === `/blogs/${post.slug}`)?.updated })), { path: '/privacy-policy.html' }]
+  const urls = [...pages.map(page => ({ path: page.path, updated: page.article?.modifiedTime || page.updated || (page.path === '/blogs' ? BLOG_POSTS.map(post => post.updated || post.date).sort().at(-1) : undefined) })), { path: '/privacy-policy.html' }]
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(item => `  <url><loc>${escape(absoluteUrl(item.path))}</loc>${item.updated ? `<lastmod>${item.updated}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`
   const rss = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Pitaka Blog</title><link>${absoluteUrl('/blogs')}</link><description>Practical budgeting and personal finance guides from Pitaka.</description><language>en</language><atom:link href="${absoluteUrl('/rss.xml')}" rel="self" type="application/rss+xml"/>${BLOG_POSTS.map(post => `<item><title>${escape(post.title)}</title><link>${absoluteUrl(`/blogs/${post.slug}`)}</link><guid isPermaLink="true">${absoluteUrl(`/blogs/${post.slug}`)}</guid><pubDate>${new Date(post.date).toUTCString()}</pubDate><description>${escape(post.excerpt)}</description></item>`).join('\n')}</channel></rss>\n`
   const llms = `# Pitaka\n\n> A manual personal finance and budget tracker for individuals and households, with Philippine peso support.\n\n${FAQS.map(item => `## ${item.question}\n${item.answer}\n`).join('\n')}\n## Public sources\n${pages.map(page => `- [${page.title}](${absoluteUrl(page.path)}): ${page.description}`).join('\n')}\n- [Privacy policy](${absoluteUrl('/privacy-policy.html')})\n\nProduct information reviewed ${SITE_UPDATED}. These files are optional summaries; the linked pages are the sources.\n`
-  const resources = { 'sitemap.xml': sitemap, 'rss.xml': rss, 'robots.txt': `User-agent: *\nAllow: /\n\nSitemap: ${absoluteUrl('/sitemap.xml')}\n`, 'llms.txt': llms, 'llms-full.txt': `${llms}\n## Finance guides\n\n${BLOG_POSTS.map(post => `### ${post.title}\nSource: ${absoluteUrl(`/blogs/${post.slug}`)}\nPublished: ${post.date}${post.updated ? `; updated: ${post.updated}` : ''}\n${post.excerpt}\n${post.content}\n${post.sources?.map(source => `${source.title}: ${source.url}`).join('\n') || ''}`).join('\n\n')}` }
+  const resources = { 'sitemap.xml': sitemap, 'rss.xml': rss, 'robots.txt': `User-agent: *\nAllow: /\n\nSitemap: ${absoluteUrl('/sitemap.xml')}\n`, 'llms.txt': llms, 'llms-full.txt': `${llms}\n## Finance guides\n\n${BLOG_POSTS.map(post => `### ${post.title}\nSource: ${absoluteUrl(`/blogs/${post.slug}`)}\nPublished: ${post.date}${post.updated ? `; updated: ${post.updated}` : ''}\n${post.answer}\n${post.content}\n\n${post.questions.map(item => `${item.question}\n${item.answer}`).join('\n\n')}\n${post.sources?.map(source => `${source.title}: ${source.url}`).join('\n') || ''}`).join('\n\n')}` }
   for (const [name, contents] of Object.entries(resources)) {
     await writeFile(`public/${name}`, contents)
     await writeFile(`dist/${name}`, contents)
