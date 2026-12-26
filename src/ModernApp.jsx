@@ -6,14 +6,13 @@ import { useConfirm } from './contexts/useConfirm'
 import { STARTER_CATEGORIES, useBudget } from './hooks/useBudget'
 import { useDashboardWidgets } from './hooks/useDashboardWidgets'
 import { useReminders } from './hooks/useReminders'
-import Dashboard from './components/Dashboard'
 import AppNavigation from './components/AppNavigation'
 import Toast from './components/Toast'
 import SectionFallback from './components/SectionFallback'
 import PublicRouter from './components/PublicRouter'
-import AppBottomSheet from './components/AppBottomSheet'
+// Imported here although only lazy screens use it: Redesign.css and FinanceWorkspace.css must come after it.
+import './components/DashboardInsights.css'
 import ErrorBoundary from './components/ErrorBoundary'
-import { useDialogFocus } from './hooks/useDialogFocus'
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -24,7 +23,7 @@ import {
 import { DEFAULT_CURRENCY, formatCurrencySummary, summarizeByCurrency } from './utils/currency'
 import { getLocalDateInputValue, parseLocalDate } from './utils/date'
 import { reportAppError } from './utils/errorReporting'
-import { runJsonRestore } from './utils/importBackup'
+import { loadFirestoreServices } from './services/firestoreServices'
 import { getPrimaryDestination } from './utils/navigation'
 import { getTransferType } from './utils/transactions'
 import { PUBLIC_PAGES, PRIVATE_PATHS, pageMetadata, pageSchema, NOINDEX_ROBOTS } from './content/site.mjs'
@@ -38,7 +37,32 @@ import {
   resolveDashboardLayout
 } from './config/appRoutes'
 
-// Dashboard stays eager (first paint); every other authenticated screen loads on demand.
+// Signed-out visitors never download the signed-in screens. The dashboard and entry sheet are
+// needed right after sign-in, so they are requested early (see preloadSignedInUi) instead of on render.
+const loadDashboard = () => import('./components/Dashboard')
+const loadBottomSheet = () => import('./components/AppBottomSheet')
+const Dashboard = lazy(loadDashboard)
+const AppBottomSheet = lazy(loadBottomSheet)
+
+function preloadSignedInUi() {
+  // A failed preload is retried or reported when the component renders.
+  loadDashboard().catch(() => {})
+  loadBottomSheet().catch(() => {})
+  loadFirestoreServices().catch(() => {})
+}
+
+// Returning users have a cached summary (cleared on sign-out): fetch their screens while
+// Firebase is still restoring the session.
+function hasCachedSession() {
+  try {
+    return Object.keys(window.localStorage).some((key) => key.startsWith('pitaka.summaryCache:'))
+  } catch {
+    return false
+  }
+}
+
+if (typeof window !== 'undefined' && hasCachedSession()) preloadSignedInUi()
+
 const DeleteAccount = lazy(() => import('./components/DeleteAccount'))
 const PlanHub = lazy(() => import('./components/PlanHub'))
 const TransactionFeed = lazy(() => import('./components/TransactionFeed'))
@@ -129,6 +153,10 @@ function ModernApp() {
     if (!isAuthenticated && PUBLIC_PAGES[path]) setStructuredData('pitaka-page-schema', pageSchema(metadata))
     else removeStructuredData('pitaka-page-schema')
   }, [publicPath, currentView, isAuthenticated])
+
+  useEffect(() => {
+    if (isAuthenticated) preloadSignedInUi()
+  }, [isAuthenticated])
 
   const pageHeadingRef = useRef(null)
   const previousViewRef = useRef(currentView)
@@ -539,8 +567,6 @@ function ModernApp() {
     if (ok) logout()
   }, [confirm, logout])
 
-  useDialogFocus(bottomSheetRef, showBottomSheet, requestCloseSheet)
-
   const nativeBackState = useRef(null)
   useEffect(() => {
     nativeBackState.current = { currentView, showBottomSheet }
@@ -828,6 +854,7 @@ function ModernApp() {
         const parsed = JSON.parse(event.target.result)
         const backupData = parsed?.data || parsed
         const existingBudgets = Array.isArray(backupData?.budgets) && backupData.budgets.length ? await getAllBudgets() : []
+        const { runJsonRestore } = await import('./utils/importBackup')
         const { restored, skipped } = await runJsonRestore({
           backupData,
           existing: { wallets: walletBalances, categories, savings, incomes, expenses, transfers, recurringIncomes, subscriptions, investments, budgets: existingBudgets },
@@ -1397,22 +1424,24 @@ function ModernApp() {
           </div>
         ) : null)}
       >
-        <AppBottomSheet
-          open={showBottomSheet}
-          sheetRef={bottomSheetRef}
-          content={bottomSheetContent}
-          onChangeContent={setBottomSheetContent}
-          onClose={closeBottomSheet}
-          closeGuardRef={sheetCloseGuardRef}
-          onNavigate={setCurrentView}
-          onNotice={setNotice}
-          isPro={isPro}
-          budget={budget}
-          lastImportBatch={lastImportBatch}
-          setLastImportBatch={setLastImportBatch}
-          onUndoImport={undoImportedRows}
-          onAddStarterCategories={addStarterCategories}
-        />
+        <Suspense fallback={showBottomSheet ? <div className="bottom-sheet-backdrop open" onClick={() => closeBottomSheet()} /> : null}>
+          <AppBottomSheet
+            open={showBottomSheet}
+            sheetRef={bottomSheetRef}
+            content={bottomSheetContent}
+            onChangeContent={setBottomSheetContent}
+            onClose={closeBottomSheet}
+            closeGuardRef={sheetCloseGuardRef}
+            onNavigate={setCurrentView}
+            onNotice={setNotice}
+            isPro={isPro}
+            budget={budget}
+            lastImportBatch={lastImportBatch}
+            setLastImportBatch={setLastImportBatch}
+            onUndoImport={undoImportedRows}
+            onAddStarterCategories={addStarterCategories}
+          />
+        </Suspense>
       </ErrorBoundary>
 
       <Toast

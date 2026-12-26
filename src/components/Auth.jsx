@@ -2,6 +2,10 @@ import { useState, useContext, useEffect } from 'react'
 import { FirebaseContext } from '../contexts/FirebaseContext'
 import Login from './Login'
 import Signup from './Signup'
+import { loadFirestoreServices } from '../services/firestoreServices'
+
+// Long enough for the form to become usable first on a slow phone.
+const FIRESTORE_PRELOAD_DELAY_MS = 1500
 
 function Auth({ initialMode = 'login' }) {
   const [isLogin, setIsLogin] = useState(() => initialMode !== 'signup')
@@ -30,6 +34,12 @@ function Auth({ initialMode = 'login' }) {
         document.documentElement.style.colorScheme = previousTheme
       }
     }
+  }, [])
+
+  // Fetch the database code while the user types, so signing in does not wait for it.
+  useEffect(() => {
+    const timer = setTimeout(() => { loadFirestoreServices().catch(() => {}) }, FIRESTORE_PRELOAD_DELAY_MS)
+    return () => clearTimeout(timer)
   }, [])
 
   const handleLogin = async (email, password) => {

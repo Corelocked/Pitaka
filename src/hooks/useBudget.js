@@ -12,8 +12,9 @@ import {
   investmentService,
   subscriptionService,
   netWorthSnapshotService,
-  userSettingsService
-} from '../services/firebaseService'
+  userSettingsService,
+  loadFirestoreServices
+} from '../services/firestoreServices'
 import { summarizeByCurrency } from '../utils/currency'
 import { computeWalletBalance, computeWalletBalances, fromCents, getBalanceAdjustment, getBudgetAutoCopyAction, goalCanCover, isVisibleManagedExpense, moneyNumber, toCents } from '../utils/budgetMath'
 import { getBudgetSpending } from '../utils/budgetSpending'
@@ -268,10 +269,16 @@ export function useBudget(options = {}) {
 
     const warmUpFirestoreAuth = async () => {
       try {
-        await user.getIdToken()
+        await Promise.all([
+          user.getIdToken(),
+          loadFirestoreServices().catch((err) => {
+            if (!cancelled) setError('Your records could not load. Check your connection and try again.')
+            throw err
+          })
+        ])
         if (!cancelled) setFirestoreReady(true)
       } catch (err) {
-        console.error('Failed to warm Firebase auth token for Firestore:', err)
+        console.error('Failed to prepare Firestore:', err)
         if (!cancelled) setFirestoreReady(false)
       }
     }
